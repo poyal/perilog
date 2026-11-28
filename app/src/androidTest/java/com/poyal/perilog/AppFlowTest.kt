@@ -136,11 +136,21 @@ class AppFlowTest {
         node("초기배액량 − 이전 최종 주입 설정값 + 기계 제수량").assertDoesNotExist()
         show(compose.onNodeWithContentDescription("제수량 도움말")).performClick()
         node("초기배액량 − 이전 최종 주입 설정값 + 기계 제수량").assertIsDisplayed()
-        input("이 기록의 이전 주입 기준","2100");click("닫기")
-        show(node("800 mL")).assertIsDisplayed()
+        fun changeBasisAndCheckTotal(basis: String, total: String) {
+            input("이 기록의 이전 주입 기준", basis)
+            click("닫기")
+            // Android returns focus and resizes the editor after the dialog window closes.
+            await("Treatment editor after calculation dialog") {
+                compose.activity.hasWindowFocus() &&
+                    compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() &&
+                    ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+                        ?.isVisible(WindowInsetsCompat.Type.ime()) == false
+            }
+            show(node(total)).assertIsDisplayed()
+        }
+        changeBasisAndCheckTotal("2100", "800 mL")
         show(compose.onNodeWithContentDescription("제수량 도움말")).performClick()
-        input("이 기록의 이전 주입 기준","2000");click("닫기")
-        show(node("900 mL")).assertIsDisplayed()
+        changeBasisAndCheckTotal("2000", "900 mL")
         click("기록 저장");await{snapshot().treatments.size==1}
         node("오늘도 기록을 마쳤어요").assertExists()
         assertEquals(900,snapshot().treatments.single().totalUf());stock(8)

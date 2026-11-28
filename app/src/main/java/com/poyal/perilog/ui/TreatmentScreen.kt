@@ -10,7 +10,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -22,6 +25,7 @@ import com.poyal.perilog.domain.*
     val t by vm.editor.collectAsStateWithLifecycle()
     val current=t ?: return
     val focus=LocalFocusManager.current
+    val calculationHelpFocus = remember { FocusRequester() }
     val inputErrors=LocalInputErrors.current
     var quantities by rememberSaveable(current.id){mutableStateOf(false)}
     var beforeExpanded by rememberSaveable(current.id){mutableStateOf(!current.saved || current.weightGrams==null || current.systolic==null || current.diastolic==null)}
@@ -101,7 +105,14 @@ import com.poyal.perilog.domain.*
                 Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Text("제수량",fontWeight=FontWeight.Bold)
-                        IconButton(onClick={focus.clearFocus();calculation=true}){Icon(Icons.Outlined.HelpOutline,"제수량 도움말",Modifier.size(20.dp))}
+                        IconButton(
+                            modifier = Modifier.focusRequester(calculationHelpFocus),
+                            onClick = {
+                                focus.clearFocus()
+                                calculationHelpFocus.requestFocus()
+                                calculation = true
+                            }
+                        ){Icon(Icons.Outlined.HelpOutline,"제수량 도움말",Modifier.size(20.dp))}
                     }
                     Text(current.totalUf()?.let{"$it mL"} ?: "—",style=MaterialTheme.typography.headlineLarge)
                 }
@@ -134,7 +145,15 @@ import com.poyal.perilog.domain.*
             Hint("설정값 기준으로 자동 계산해요. 이전 최종 주입 설정값은 이 기록에 따로 보관해요.")
             NumberInput("이 기록의 이전 주입 기준",current.basisMl,{update(current.copy(basisMl=it))},"mL")
             Hint("초기배액량, 기계 제수량, 이전 주입 기준이 모두 있어야 제수량을 계산해요.")
-        }},containerColor=MaterialTheme.colorScheme.surface,confirmButton={SmallButton(onClick={calculation=false}){Text("닫기")}})
+        }},containerColor=MaterialTheme.colorScheme.surface,confirmButton={
+            val dialogFocus = LocalFocusManager.current
+            val keyboard = LocalSoftwareKeyboardController.current
+            SmallButton(onClick = {
+                dialogFocus.clearFocus()
+                keyboard?.hide()
+                calculation = false
+            }) { Text("닫기") }
+        })
     if(discard)Confirm("초안을 버릴까요?","기존에 저장한 기록과 사용 내역은 유지됩니다.",{discard=false}){vm.discard(current.id){discard=false;onSaved()}}
 }
 @Composable internal fun TreatmentDateDialog(s:Snapshot,date:String,records:List<Treatment>,onDismiss:()->Unit,onSelect:(String)->Unit) {

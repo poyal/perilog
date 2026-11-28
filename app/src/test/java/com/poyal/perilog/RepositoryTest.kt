@@ -8,6 +8,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.poyal.perilog.data.*
 import com.poyal.perilog.domain.*
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.serialization.json.*
 import org.junit.*
 import org.junit.Assert.*
@@ -175,6 +178,25 @@ class RepositoryTest {
         assertEquals(10,inventory(repo.snapshot()).products.getValue(p.id).balance)
         assertFalse(repo.snapshot().treatments.single().usageConfirmed)
     }
+
+    @Test fun parallelSavesKeepBothKindsAndNeverDebitOneIdTwice() = runBlocking {
+        repo.product(p)
+        repo.receipt(Receipt(date = today(), createdAt = 1,
+            lines = listOf(ReceiptLine(productId = p.id, quantity = 10))))
+        val machine = Treatment(id = "machine", items = listOf(Item(p.id, p.name, 2)))
+        val manual = Treatment(id = "manual", kind = "MANUAL", items = listOf(Item(p.id, p.name, 3)))
+        listOf(machine, manual, machine, manual).map { treatment ->
+            async(Dispatchers.IO) { repo.save(treatment, true) }
+        }.awaitAll()
+        val saved = repo.snapshot()
+        assertEquals(setOf(machine.id, manual.id), saved.treatments.map { it.id }.toSet())
+        assertEquals(2, saved.usages.size)
+        assertEquals(5, inventory(saved).products.getValue(p.id).balance)
+        val backup = codec.decodeFromString<Snapshot>(codec.encodeToString(Snapshot.serializer(), saved))
+        repo.restore(backup)
+        val restored = repo.snapshot()
+        assertEquals(saved.copy(exportedAt = 0), restored.copy(exportedAt = 0))
+    }
     @Test fun deletingAndUndoingAlreadyCancelledOrMissingUsageCannotAddOrReactivateStock()=runBlocking {
         repo.product(p)
         repo.receipt(Receipt(date=today(),createdAt=1,lines=listOf(ReceiptLine(productId=p.id,quantity=10))))
@@ -281,6 +303,7 @@ class RepositoryTest {
         assertEquals(listOf(p),repo.snapshot().products)
     }
     @Test fun versionOneMigrationPreservesRecordsUsagesDraftsAndTemplates()=migrationPreservesData(1)
+    @Test fun versionTwoMigrationPreservesRecordsUsagesDraftsAndTemplates()=migrationPreservesData(2)
     @Test fun versionThreeMigrationPreservesRecordsUsagesDraftsAndTemplates()=migrationPreservesData(3)
     @Test fun versionFourMigrationPreservesContactsAppointmentsAndConvertsCareItems()=migrationPreservesData(4)
     @Test fun versionFiveMigrationKeepsLegacySharedTimeAndAllExistingData()=migrationPreservesData(5)

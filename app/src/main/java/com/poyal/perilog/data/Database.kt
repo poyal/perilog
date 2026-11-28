@@ -294,7 +294,7 @@ class Repository(val db: JournalDb) {
         validate(s)
         CalendarStore(db).pauseForRestore()
         val careItems=s.careTemplates.flatMap{it.individualItems()}
-        validate(s.copy(careTemplates=careItems))
+        if (careItems != s.careTemplates) validate(s.copy(careTemplates=careItems))
         d.clearDrafts(); d.clearTreatments(); d.clearUsages(); d.clearReceipts(); d.clearReplenishmentPlans(); d.clearCounts(); d.clearAdjustments(); d.clearTemplates(); d.clearProducts(); d.clearAudit()
         d.clearAppointments(); d.clearDepartments(); d.clearCareTemplates(); d.clearContacts()
         s.products.forEach{d.put(it)}; s.templates.forEach{d.put(it)}; s.treatments.forEach{d.put(it)}; s.usages.forEach{d.put(it)}

@@ -135,13 +135,18 @@ fun validate(s: Snapshot) {
     s.products.forEach { require(it.name.isNotBlank() && (it.lowStock == null || it.lowStock >= 0)) }
     s.templates.forEach { require(it.name.isNotBlank()); items(it.items) }
     s.drafts.forEach { require(it.id==it.treatment.id); date(it.treatment.date); items(it.treatment.items) }
+    // IDs have already been checked for uniqueness. Resolve each confirmed use once.
+    val usageById = s.usages.associateBy { it.id }
     s.treatments.forEach { t ->
         date(t.date); require(t.kind in listOf("MACHINE","MANUAL")); require(t.drainUnit in listOf("mL","g","kg"))
         listOf(t.weightGrams,t.initialDrain,t.basisMl,t.manualDrain,t.previousFill,t.dwellMinutes,t.systolic,t.diastolic).forEach { require(it == null || it in 0..10000000) { "입력값을 확인해 주세요." } }
         require(t.machineUf == null || t.machineUf in -10000000..10000000); items(t.items)
         // Legacy time text is preserved, including unfinished input in old drafts.
         // These fields are no longer editable and must not block saving a record.
-        if(t.usageConfirmed) require(s.usages.any { u -> u.id == t.id && !u.cancelled && u.items == t.items && u.date == t.date }) { "사용 내역이 일치하지 않습니다." }
+        if(t.usageConfirmed) {
+            val usage = usageById[t.id]
+            require(usage != null && !usage.cancelled && usage.items == t.items && usage.date == t.date) { "사용 내역이 일치하지 않습니다." }
+        }
     }
     s.usages.forEach { date(it.date); items(it.items) }
     s.receipts.forEach { r -> date(r.date); r.lines.forEach { require(it.productId in products && it.quantity in 1..100000); it.expiry?.let(::date) } }

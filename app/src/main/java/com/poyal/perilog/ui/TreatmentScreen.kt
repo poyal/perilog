@@ -101,7 +101,7 @@ import com.poyal.perilog.domain.*
                 Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Text("제수량",fontWeight=FontWeight.Bold)
-                        IconButton(onClick={calculation=true}){Icon(Icons.Outlined.HelpOutline,"제수량 도움말",Modifier.size(20.dp))}
+                        IconButton(onClick={focus.clearFocus();calculation=true}){Icon(Icons.Outlined.HelpOutline,"제수량 도움말",Modifier.size(20.dp))}
                     }
                     Text(current.totalUf()?.let{"$it mL"} ?: "—",style=MaterialTheme.typography.headlineLarge)
                 }

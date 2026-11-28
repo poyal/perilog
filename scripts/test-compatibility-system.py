@@ -21,13 +21,21 @@ def fixture():
     treatment = {"id": "compat-record", "date": today, "kind": "MACHINE", "weightGrams": 62300,
                  "machineUf": -120, "initialDrain": 0, "saved": True, "usageConfirmed": True,
                  "items": [item], "memo": "Synthetic compatibility sample", "createdAt": 100, "updatedAt": 100}
-    return {"formatVersion": 1, "products": [{"id": item["productId"], "name": item["name"]}],
+    archive_date = (dt.date.today() - dt.timedelta(days=3654)).isoformat()
+    manual = [{"id": "compat-manual-" + unit, "date": archive_date, "kind": "MANUAL",
+               "manualDrain": value, "drainUnit": unit, "saved": True, "basisMl": 1700,
+               "createdAt": index + 1} for index, (unit, value) in enumerate([("mL", None), ("g", 0), ("kg", 2)])]
+    return {"formatVersion": 1, "products": [{"id": item["productId"], "name": item["name"]},
+                {"id": "compat-inactive", "name": "Archived sample", "active": False}],
             "templates": [{"id": "compat-template", "name": "Compatibility template", "items": [item]}],
-            "treatments": [treatment], "usages": [{"id": treatment["id"], "date": today, "items": [item], "kind": "MACHINE", "createdAt": 100}],
+            "treatments": [treatment, *manual], "usages": [
+                {"id": treatment["id"], "date": today, "items": [item], "kind": "MACHINE", "createdAt": 100},
+                {"id": "compat-deleted", "date": archive_date, "items": [item], "kind": "MANUAL", "createdAt": 1, "cancelled": True}],
             "receipts": [{"id": "compat-receipt", "date": today, "createdAt": 10, "lines": [{"id": "compat-line", "productId": item["productId"], "quantity": 20}]}],
             "counts": [{"id": "compat-count", "date": today, "createdAt": 20, "productId": item["productId"], "quantity": 15}],
             "audit": [{"id": "compat-audit", "at": 100, "action": "compatibility", "targetId": item["productId"], "before": "20", "after": "15"}],
-            "drafts": [{"id": "compat-draft", "treatment": {**treatment, "id": "compat-draft", "saved": False, "usageConfirmed": False, "weightGrams": 64000}}],
+            "drafts": [{"id": "compat-draft", "treatment": {**treatment, "id": "compat-draft", "saved": False, "usageConfirmed": False, "weightGrams": 64000}},
+                       {"id": treatment["id"], "treatment": {**treatment, "weightGrams": 62400}}],
             "preferences": {"darkMode": "LIGHT", "reminderHour": 18, "reminderMinute": 25, "backupDays": 7, "keepBackups": 17},
             "departments": [{"id": "compat-dept", "name": "Compatibility department"}],
             "appointments": [{"id": "compat-visit", "date": today, "time": "09:00", "memo": "Synthetic appointment"}],
@@ -76,11 +84,14 @@ def main():
     parser.add_argument("--avd", required=True)
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--previous-apk", type=Path)
+    parser.add_argument("--debug-test-apk", type=Path,
+                        help="Use the debug app and its test APK to exercise actual persisted-grant revocation")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--reset-fixture", action="store_true", help="Remove only synthetic release data on this named compatibility AVD before testing")
     args = parser.parse_args()
     sdk = Path(os.environ.get("ANDROID_HOME", ROOT / ".tools/android-sdk"))
-    device = Device(sdk / "platform-tools/adb", args.serial, args.avd, args.output)
+    package = PACKAGE + ".debug" if args.debug_test_apk else PACKAGE
+    device = Device(sdk / "platform-tools/adb", args.serial, args.avd, args.output, package)
     args.output.mkdir(parents=True, exist_ok=False)
     result = {"status": "RUNNING", "startedAt": dt.datetime.now(dt.timezone.utc).isoformat(), "avd": args.avd,
               "api": int(device.adb("shell", "getprop", "ro.build.version.sdk")),
@@ -90,7 +101,7 @@ def main():
                                 for name in ["test-compatibility-system.py", "compatibility_ui.py"]},
               "pageSize": int(device.adb("shell", "getconf", "PAGE_SIZE")),
               "apkSha256": hashlib.sha256(args.apk.read_bytes()).hexdigest(), "checks": []}
-    env = {**os.environ, "JAVA_HOME": str(ROOT / ".tools/jdk")}
+    env = {**os.environ, "JAVA_HOME": os.environ.get("JAVA_HOME", str(ROOT / ".tools/jdk"))}
 
     def check(name):
         result["checks"].append(name)
@@ -114,8 +125,12 @@ def main():
                       for namespace, key in [("system", "screen_off_timeout"), ("global", "stay_on_while_plugged_in")]}
     try:
         certificates = []
+        signers = [p for p in (sdk / "build-tools").glob("*/lib/apksigner.jar")
+                   if re.fullmatch(r"\d+(\.\d+)+", p.parents[1].name)]
+        signer = max(signers, key=lambda p: tuple(map(int, p.parents[1].name.split("."))))
+        java = Path(env["JAVA_HOME"]) / "bin" / ("java.exe" if os.name == "nt" else "java")
         for label, apk in [("candidate", args.apk)] + ([("previous", args.previous_apk)] if args.previous_apk else []):
-            report = subprocess.check_output([str(sdk / "build-tools/36.0.0/apksigner"), "verify", "--verbose", "--print-certs", str(apk)], text=True, env=env)
+            report = subprocess.check_output([str(java), "-jar", str(signer), "verify", "--verbose", "--print-certs", str(apk)], text=True, env=env)
             (args.output / (label + "-signature.txt")).write_text(report)
             certificates.append(re.search(r"Signer #1 certificate SHA-256 digest: (\w+)", report)[1])
         assert len(set(certificates)) == 1, "Update signing certificate differs"
@@ -125,22 +140,22 @@ def main():
         device.adb("shell", "svc", "power", "stayon", "true")
         device.adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
         device.adb("shell", "wm", "dismiss-keyguard")
-        if "package:" + PACKAGE in device.adb("shell", "pm", "list", "packages", PACKAGE).splitlines():
+        if "package:" + package in device.adb("shell", "pm", "list", "packages", package).splitlines():
             assert args.reset_fixture, "Existing release fixture; select --reset-fixture only on this disposable AVD"
-            device.adb("uninstall", PACKAGE)
+            device.adb("uninstall", package)
         device.adb("install", str(args.previous_apk or args.apk), timeout=180)
         device.start()
         if result["api"] >= 33:
             device.tap(resource="id/permission_deny_button")
             device.tap(desc="설정"); device.tap("알림", scroll=True)
             device.wait_text("시스템 알림이 꺼져 있어요")
-            device.adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
+            device.adb("shell", "pm", "grant", package, "android.permission.POST_NOTIFICATIONS")
             device.settings(); device.tap("알림", scroll=True)
             device.wait_text("시스템 알림이 켜져 있어요")
-            device.adb("shell", "pm", "revoke", PACKAGE, "android.permission.POST_NOTIFICATIONS")
+            device.adb("shell", "pm", "revoke", package, "android.permission.POST_NOTIFICATIONS")
             device.settings(); device.tap("알림", scroll=True)
             device.wait_text("시스템 알림이 꺼져 있어요")
-            device.adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
+            device.adb("shell", "pm", "grant", package, "android.permission.POST_NOTIFICATIONS")
             check("notification-deny-grant-revoke-regrant")
         else:
             device.tap(desc="설정"); device.tap("알림", scroll=True)
@@ -177,9 +192,10 @@ def main():
         assert before_files, "No automatic backup"
         latest = max((args.output / "backup-before").glob("*.json"))
         exported = json.loads(latest.read_text())
-        assert exported["treatments"][0]["weightGrams"] == 62300
-        assert exported["treatments"][0]["machineUf"] == -120
-        assert exported["drafts"][0]["treatment"]["weightGrams"] == 64000
+        saved = next(t for t in exported["treatments"] if t["id"] == "compat-record")
+        assert saved["weightGrams"] == 62300 and saved["machineUf"] == -120
+        assert {d["id"]: d["treatment"]["weightGrams"] for d in exported["drafts"]} == {"compat-draft": 64000, "compat-record": 62400}
+        device.restart(); device.tap("재고"); device.wait_text("13"); device.capture("inventory-before-restart")
         before = device.snapshot("before")
         assert before["integrity"] == "ok"
         for table in ["products", "templates", "treatments", "usages", "receipts", "counts", "audit", "drafts", "settings"]:
@@ -187,7 +203,7 @@ def main():
         if args.previous_apk:
             result["previousApkSha256"] = hashlib.sha256(args.previous_apk.read_bytes()).hexdigest()
             device.adb("install", "-r", str(args.apk), timeout=180)
-        device.start(); device.tap("재고"); device.capture("inventory-after-restart")
+        device.start(); device.tap("재고"); device.wait_text("13"); device.capture("inventory-after-restart")
         device.tap("기록"); device.capture("records-after-restart")
         after = device.snapshot("after")
         for key in ["uid", "firstInstallTime", "schema", "integrity", "tables"]:
@@ -199,7 +215,7 @@ def main():
         for phase in ["before", "after"]:
             permissions = (args.output / phase / "uri-permissions.txt").read_text()
             grants = re.split(r"(?=UriPermission\{)", permissions)
-            assert any(folder_name in grant and "targetPkg=" + PACKAGE in grant and "persisted=0x3" in grant
+            assert any(folder_name in grant and "targetPkg=" + package in grant and "persisted=0x3" in grant
                        for grant in grants), "Persisted folder grant missing"
             if result["api"] >= 33:
                 assert "android.permission.POST_NOTIFICATIONS: granted=true" in (args.output / phase / "package.txt").read_text()
@@ -230,7 +246,58 @@ def main():
         manual = json.loads((args.output / "manual-export.json").read_text())
         assert {k:v for k,v in exported.items() if k != "exportedAt"} == {k:v for k,v in manual.items() if k != "exportedAt"}
         check("saf-manual-export")
-        installed = device.adb("shell", "pm", "path", PACKAGE).splitlines()[0].removeprefix("package:")
+        # Act only on this run's picker-created directory. Fill it beyond the
+        # fixture's configured retention and include similar user filenames.
+        keep = exported["preferences"]["keepBackups"]
+        foreign = ["personal.json", "perilog-auto-not-a-timestamp.json", "perilog-auto-123.json.bak"]
+        for name in foreign + [f"perilog-auto-{1000000000000+i}.json" for i in range(keep + 1)]:
+            device.adb("push", str(sample), remote_folder + "/" + name)
+        device.settings(); device.tap("자동 백업", scroll=True); device.tap("지금 백업", scroll=True)
+        device.wait_text("백업을 완료했어요")
+        remaining = device.adb("shell", "ls", "-1", remote_folder).splitlines()
+        managed = sorted(n for n in remaining if re.fullmatch(r"perilog-auto-\d+\.json", n))
+        assert len(managed) == keep and after_files.keys() <= set(managed)
+        assert managed == sorted(set(managed) | {f"perilog-auto-{1000000000000+i}.json" for i in range(keep+1)})[-keep:]
+        for name in foreign:
+            assert device.adb("exec-out","cat",remote_folder+"/"+name,binary=True) == sample.read_bytes()
+        check("retention-keeps-newest-and-personal-files")
+        moved = remote_folder + "-unavailable"
+        device.adb("shell", "mv", remote_folder, moved)
+        try:
+            device.tap("지금 백업", scroll=True)
+            device.wait_text("백업 실패: 백업 폴더에 접근할 수 없습니다. 다시 선택해 주세요.")
+            assert set(device.adb("shell", "ls", "-1", moved).splitlines()) == set(remaining)
+        finally:
+            device.adb("shell", "mv", moved, remote_folder)
+        device.tap("지금 백업", scroll=True)
+        device.wait_text("백업을 완료했어요")
+        retried = device.adb("shell", "ls", "-1", remote_folder).splitlines()
+        assert len(set(retried) - set(remaining)) == 1
+        assert set(foreign) <= set(retried)
+        check("unavailable-folder-preserves-files-and-retries")
+        if args.debug_test_apk:
+            device.adb("install", "-r", str(args.debug_test_apk), timeout=180)
+            device.adb("shell", "am", "force-stop", package)
+            output = device.adb("shell", "am", "instrument", "-w", "-r", "-e", "releaseFixtureFolder", folder_name,
+                                package + ".test/com.poyal.perilog.PerilogTestRunner")
+            assert "INSTRUMENTATION_RESULT: folderGrant=released" in output and "INSTRUMENTATION_CODE: -1" in output, output
+            device.settings(); device.tap("자동 백업", scroll=True); device.tap("지금 백업", scroll=True)
+            device.wait_text("백업 실패: 백업 폴더에 접근할 수 없습니다. 다시 선택해 주세요.")
+            assert set(device.adb("shell", "ls", "-1", remote_folder).splitlines()) == set(retried)
+            check("persisted-grant-revoked-and-write-refused")
+            device.tap("백업 폴더 변경", scroll=True)
+            if not device.find(text=folder_name):
+                if not device.find(text=model):
+                    device.tap(desc="Show roots")
+                device.tap(model)
+            device.tap(folder_name, scroll=True)
+            device.tap("USE THIS FOLDER"); device.tap("ALLOW")
+            device.wait_text("자동 백업 완료")
+            final_files = device.adb("shell", "ls", "-1", remote_folder).splitlines()
+            assert len(set(final_files) - set(retried)) == 1 and set(foreign) <= set(final_files)
+            check("revoked-persisted-grant-reselection-and-retry")
+
+        installed = device.adb("shell", "pm", "path", package).splitlines()[0].removeprefix("package:")
         data = device.adb("exec-out", "cat", installed, binary=True)
         assert hashlib.sha256(data).hexdigest() == result["apkSha256"]
         result.update(status="PASS", schema=after["schema"], tables=len(after["tables"]),

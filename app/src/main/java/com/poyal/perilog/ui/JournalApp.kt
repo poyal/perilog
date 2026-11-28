@@ -13,6 +13,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.repeatOnLifecycle
@@ -42,6 +44,7 @@ private data class TreatmentDateChoice(val date:String="",val records:List<Treat
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val s by vm.state.collectAsStateWithLifecycle()
     val ready by vm.ready.collectAsStateWithLifecycle()
+    androidx.activity.compose.ReportDrawnWhen { ready || !unlocked }
     val busy by vm.busy.collectAsStateWithLifecycle()
     val currentEditor by vm.editor.collectAsStateWithLifecycle()
     val date by vm.calendarDay.collectAsStateWithLifecycle()
@@ -193,7 +196,9 @@ private data class TreatmentDateChoice(val date:String="",val records:List<Treat
         if (ready && unlocked) UpdatePrompt(updateState, updates::dismissPrompt) {
             updates.dismissPrompt(); navigate("updates"); updates.download()
         }
-        Box(Modifier.fillMaxSize()) {
+        val benchmarkTags = if (com.poyal.perilog.BuildConfig.BUILD_TYPE == "benchmark")
+            Modifier.semantics { testTagsAsResourceId = true } else Modifier
+        Box(Modifier.fillMaxSize().then(benchmarkTags)) {
         Scaffold(containerColor=Color.Transparent,contentColor=colors.onBackground,
             bottomBar={if(!management && !WindowInsets.isImeVisible)NavigationBar(containerColor=colors.surface.copy(alpha=.97f),tonalElevation=0.dp){
                 listOf(Triple("home","홈",Icons.Outlined.Home),Triple("records","기록",Icons.Outlined.Description),Triple("stats","통계",Icons.Outlined.BarChart),Triple("stock","재고",Icons.Outlined.Inventory2)).forEach{(id,label,icon)->

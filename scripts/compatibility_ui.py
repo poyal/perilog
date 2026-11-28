@@ -15,15 +15,22 @@ class Device:
             raise ValueError("A named disposable compatibility emulator is required")
         self.command = [str(adb), "-s", serial]
         self.output, self.package = Path(output), package
-        if self.adb("emu", "avd", "name").splitlines()[0] != avd:
+        name = self.adb("shell", "getprop", "ro.boot.qemu.avd_name")
+        if (name or self.adb("emu", "avd", "name").splitlines()[0]) != avd:
             raise ValueError("Unexpected AVD; refusing to touch data")
         if self.adb("shell", "getprop", "ro.kernel.qemu") != "1":
             raise ValueError("Only emulators are supported")
         self.api = int(self.adb("shell", "getprop", "ro.build.version.sdk"))
 
     def adb(self, *args, binary=False, timeout=60):
-        value = subprocess.check_output(self.command + list(args), timeout=timeout)
-        return value if binary else value.decode().strip()
+        command = self.command + list(args)
+        for attempt in range(3):
+            result = subprocess.run(command, capture_output=True, timeout=timeout)
+            if result.returncode == 0:
+                return result.stdout if binary else result.stdout.decode().strip()
+            if attempt == 2 or b"cannot connect to daemon" not in result.stderr:
+                raise RuntimeError(result.stderr.decode(errors="replace") or f"ADB command failed: {args}")
+            time.sleep(1)
 
     def tree(self):
         for _ in range(5):

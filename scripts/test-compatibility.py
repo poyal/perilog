@@ -18,9 +18,11 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "com.poyal.perilog.debug"
 FULL = ["AppFlowTest", "AppointmentFlowTest", "CalendarFlowTest", "UiComponentsTest", "TemporalControlsTest",
         "TopSnackbarHostTest", "ReplenishmentFlowTest", "StockForecastFlowTest", "WidgetFlowTest",
-        "SettingsFlowTest", "PrivacyFlowTest", "UpdatesFlowTest", "UsabilityFlowTest"]
+        "SettingsFlowTest", "PrivacyFlowTest", "UpdatesFlowTest", "UsabilityFlowTest", "LongHistoryFlowTest"]
 CORE = [
     "AppFlowTest#machineEntryAndAdditionalUseWorkOffline",
+    "AppFlowTest#doubleTapSaveThenBackupAndRestoreKeepsOneUsageAndItsOriginalId",
+    "AppFlowTest#deepRecordAndStockHistoryRowsOpenTheSameTreatment",
     "AppFlowTest#deletingRecordCancelsUsageAndUndoRestoresItWithoutAllocationWarnings",
     "AppFlowTest#productAndBulkReceiptCanBeCreatedEditedAndCancelled",
     "AppFlowTest#backupRoundTripAndBrokenFilePreserveData",
@@ -41,6 +43,16 @@ CORE = [
 LAYOUT = ["UiComponentsTest", "TemporalControlsTest", "AppFlowTest#newRecordsStartEmptyAndDateChangesLoadSelectedRecords",
           "SettingsFlowTest#allSettingsOpenDirectlyAndBackRestoresTheListWithoutChangingData",
           "WidgetFlowTest#adaptiveHostSizesKeepAllContentAndTallVisitsUseSingleColumn"]
+READABILITY = ["AppFlowTest#longStockItemNameAndQuantityRemainReadableInHistory",
+               "AppFlowTest#deletingRecordCancelsUsageAndUndoRestoresItWithoutAllocationWarnings",
+               "AppFlowTest#backupSettingsExposeNamedReachableActions",
+               "AppFlowTest#dateSwitchDialogsFitThemesLargeTextAndPreserveCancelledInput",
+               "AppFlowTest#rangePickerDirectInputRejectsReversedDatesAndWorksInDarkLandscape",
+               "AppFlowTest#recordTableFiltersPeriodAndKeepsSelectionAfterEditing",
+               "AppFlowTest#statisticsSelectionSurvivesOpeningARecord",
+               "SettingsFlowTest#saveRemainsReachableInLandscapeAndInputsArePreserved",
+               "AppointmentFlowTest#registerMultipleDepartmentsCareAndContactThenShowOnHome",
+               "TopSnackbarHostTest#longMessageAndActionFitNarrowWidthWithLargeTextInBothThemes"]
 API30_REGRESSION = ["CalendarFlowTest#providerPreservesUnrelatedEventsAndReminders",
                     "WidgetFlowTest#resizingSameRecordWidgetImmediatelyReflowsWithoutRefresh",
                     "SettingsFlowTest#osSettingsAndCancelledFilePickersReturnWithoutChangingAppData",
@@ -57,15 +69,32 @@ def sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def emulator_name(shell, run):
+    # Recent system images publish the AVD name even when the emulator console
+    # is unavailable to adb (notably on Windows with a redirected user home).
+    name = shell("getprop", "ro.boot.qemu.avd_name")
+    if name:
+        return name
+    lines = run("emu", "avd", "name").splitlines()
+    return lines[0].strip() if lines else ""
+
+
 def expected_tests(targets, source=ROOT / "app/src/androidTest/java/com/poyal/perilog"):
     expected = set()
     for target in targets:
         cls, _, method = target.partition("#")
-        names = set(re.findall(r"@Test\s+fun\s+(\w+)\s*\(", (source / (cls + ".kt")).read_text()))
+        names = set(re.findall(r"@Test\s+fun\s+(\w+)\s*\(", (source / (cls + ".kt")).read_text(encoding="utf-8")))
         if not names or method and method not in names:
             raise ValueError("Unknown or empty test selection: " + target)
         expected.update(("com.poyal.perilog." + cls, name) for name in names if not method or name == method)
     return expected
+
+
+def calendar_allowed(operation, state):
+    explicit = re.search(r"^\s*" + re.escape(operation) + r":\s*(\w+)", state, re.M)
+    if explicit:
+        return explicit[1] == "allow"
+    return bool(re.fullmatch(r"\s*No operations\.\s*Default mode:\s*allow\s*", state))
 
 
 def parse_instrumentation(output, expected, exit_code):
@@ -90,8 +119,9 @@ def parse_instrumentation(output, expected, exit_code):
         problems.append("instrumentation command exit code: " + str(exit_code))
     if not re.search(r"^INSTRUMENTATION_CODE: -1\s*$", output, re.M):
         problems.append("normal instrumentation completion missing")
-    if not re.search(r"^OK \(\d+ tests?\)\s*$", output, re.M):
-        problems.append("JUnit success summary missing")
+    summary = re.findall(r"^OK \((\d+) tests?\)\s*$", output, re.M)
+    if not expected or summary != [str(len(actual))]:
+        problems.append("JUnit success count missing, empty or inconsistent")
     if len(actual) != len(set(actual)):
         problems.append("duplicate test results")
     if set(actual) != expected:
@@ -106,7 +136,7 @@ def parse_instrumentation(output, expected, exit_code):
 def write_junit(path, report):
     root = ET.Element("testsuite", name="Android compatibility", tests=str(report["executed"]),
                       failures=str(sum(r["code"] != 0 for r in report["results"])),
-                      errors=str(bool(report["problems"])), skipped="0")
+                      errors=str(int(bool(report["problems"]))), skipped="0")
     for result in report["results"]:
         case = ET.SubElement(root, "testcase", classname=result["class"], name=result["test"])
         if result["code"] != 0:
@@ -121,8 +151,8 @@ def main():
     parser.add_argument("--serial", required=True)
     parser.add_argument("--avd", required=True, help="Must start with perilog_compat_")
     parser.add_argument("--api", required=True, type=int)
-    parser.add_argument("--suite", choices=["full", "core", "permissions", "layout", "calendar", "api30-regression", "startup-input", "os-transitions", "privacy-lock", "keyboard", "widgets", "widget-landscape"], default="full")
-    parser.add_argument("--profile", choices=["normal", "large", "all"], default="all")
+    parser.add_argument("--suite", choices=["full", "core", "permissions", "layout", "readability", "long-history", "input-rotation", "calendar", "api30-regression", "startup-input", "os-transitions", "privacy-lock", "keyboard", "widgets", "widget-landscape"], default="full")
+    parser.add_argument("--profile", choices=["normal", "large", "maximum", "all"], default="all")
     parser.add_argument("--layout", choices=["phone", "compact", "tablet"], default="phone")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--apk", type=Path, default=ROOT / "app/build/outputs/apk/debug/app-debug.apk")
@@ -133,7 +163,7 @@ def main():
     adb = str(Path(os.environ.get("ANDROID_HOME", ROOT / ".tools/android-sdk")) / "platform-tools/adb")
 
     def run(*command, check=True, timeout=60):
-        result = subprocess.run([adb, "-s", args.serial, *command], capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run([adb, "-s", args.serial, *command], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)
         if check and result.returncode:
             raise RuntimeError("ADB failed: " + " ".join(command) + "\n" + result.stdout + result.stderr)
         return result
@@ -141,16 +171,24 @@ def main():
     def shell(*command, **kwargs):
         return run("shell", *command, **kwargs).stdout.strip()
 
-    actual_avd = run("emu", "avd", "name").stdout.splitlines()[0]
+    actual_avd = emulator_name(shell, lambda *cmd: run(*cmd).stdout)
     if actual_avd != args.avd or shell("getprop", "ro.kernel.qemu") != "1":
         raise RuntimeError("Unexpected emulator; refusing to change data")
     if int(shell("getprop", "ro.build.version.sdk")) != args.api:
         raise RuntimeError("Actual API differs from requested API")
+    if args.profile == "maximum" and args.api < 34:
+        parser.error("200% system font testing requires API 34+")
     if shell("getprop", "sys.boot_completed") != "1":
         raise RuntimeError("Emulator is not booted")
     targets = {"full": FULL, "core": CORE, "permissions": ["CalendarPermissionFlowTest"], "layout": LAYOUT,
                "calendar": ["CalendarFlowTest"], "api30-regression": API30_REGRESSION, "startup-input": STARTUP_INPUT,
-               "os-transitions": OS_TRANSITIONS,
+               "os-transitions": OS_TRANSITIONS, "readability": READABILITY, "long-history": ["LongHistoryFlowTest",
+                     "WidgetFlowTest#savedRecordRefreshesMountedWidgetWithOneFiveAndTenYearsOfHistory"],
+               "input-rotation": ["TemporalControlsTest", "AppFlowTest#typedDraftSurvivesActivityRecreationRotationAndDoesNotConsumeStock",
+                                  "AppFlowTest#dwellInputAndUnsavedDialogRemainUsableInLandscapeAndBothThemes",
+                                  "AppFlowTest#rangePickerDirectInputRejectsReversedDatesAndWorksInDarkLandscape",
+                                  "SettingsFlowTest#saveRemainsReachableInLandscapeAndInputsArePreserved",
+                                  "SettingsFlowTest#timeDialogConfirmationAndSaveRemainReachableInBothOrientations"],
                "privacy-lock": ["PrivacyFlowTest#lockOnlyAuthenticatesOnReturnAndCancelNeverExposesContent"],
                "keyboard": ["AppFlowTest#typedDraftSurvivesActivityRecreationRotationAndDoesNotConsumeStock",
                             "SettingsFlowTest#timeDialogConfirmationAndSaveRemainReachableInBothOrientations"],
@@ -172,7 +210,7 @@ def main():
     report_file = args.output / "result.json"
 
     def save():
-        report_file.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n")
+        report_file.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     settings = [("system", "font_scale"), ("system", "screen_off_timeout"),
                 ("global", "stay_on_while_plugged_in"), ("global", "airplane_mode_on"),
@@ -218,32 +256,46 @@ def main():
                 deadline = time.monotonic() + 20
                 while True:
                     access = {op: shell("cmd", "appops", "get", PACKAGE, op) for op in operations}
-                    if all(op + ": allow" in state for op, state in access.items()):
-                        (output / "calendar-fixture-access.json").write_text(json.dumps(access, indent=2) + "\n")
+                    if all(calendar_allowed(op, state) for op, state in access.items()):
+                        (output / "calendar-fixture-access.json").write_text(json.dumps(access, indent=2) + "\n", encoding="utf-8")
                         break
                     if time.monotonic() >= deadline:
                         raise RuntimeError("Calendar fixture AppOps did not become ready: " + str(access))
                     time.sleep(.2)
-            shell("settings", "put", "system", "font_scale", "1.5" if profile == "large" else "1.0")
+            shell("settings", "put", "system", "font_scale", {"normal":"1.0", "large":"1.5", "maximum":"2.0"}[profile])
             selector = ",".join("com.poyal.perilog." + target for target in targets)
             command = [adb, "-s", args.serial, "shell", "am", "instrument", "-w", "-r", "-e", "class", selector,
                        "-e", "timeout_msec", "120000", PACKAGE + ".test/com.poyal.perilog.PerilogTestRunner"]
             print(f"API {args.api} {args.suite} {profile}: {len(expected)} tests", flush=True)
             started = time.monotonic()
-            with (output / "instrumentation.log").open("w") as log:
+            with (output / "instrumentation.log").open("w", encoding="utf-8") as log:
                 process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, text=True)
                 try:
-                    code = process.wait(timeout=2400)
+                    # Each test has its own 120 s runner deadline. A large
+                    # inventory on a slower host can legitimately exceed 40 min.
+                    last_size = -1
+                    last_progress = started
+                    while True:
+                        try:
+                            code = process.wait(timeout=30)
+                            break
+                        except subprocess.TimeoutExpired:
+                            size = (output / "instrumentation.log").stat().st_size
+                            now = time.monotonic()
+                            if size != last_size:
+                                last_size, last_progress = size, now
+                            if now - last_progress > 180 or now - started > max(600, len(expected)*120 + 180):
+                                raise TimeoutError("Instrumentation stopped making progress or exceeded its test deadlines")
                 except BaseException:
                     process.kill(); process.wait()
                     shell("am", "force-stop", PACKAGE, check=False)
                     raise
-            raw = (output / "instrumentation.log").read_text()
+            raw = (output / "instrumentation.log").read_text(encoding="utf-8", errors="replace")
             report = parse_instrumentation(raw, expected, code)
             report.update(profile=profile, seconds=round(time.monotonic() - started, 2), command=command)
-            (output / "result.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+            (output / "result.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             write_junit(output / "tests.xml", report)
-            (output / "logcat.txt").write_text(run("logcat", "-d", "-t", "3500", check=False).stdout)
+            (output / "logcat.txt").write_text(run("logcat", "-d", "-t", "3500", check=False).stdout, encoding="utf-8")
             with (output / "screen.png").open("wb") as screenshot:
                 subprocess.run([adb, "-s", args.serial, "exec-out", "screencap", "-p"], stdout=screenshot, check=True, timeout=30)
             for folder in ["e2e-artifacts", "calendar-screenshots"]:

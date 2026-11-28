@@ -556,6 +556,8 @@ Android 13 이상에서는 알림 권한이 없으면 첫 실행에 OS 권한 �
 3. JSON 파일을 고르고 기록·품목 수 등 요약을 확인한 뒤 복원합니다.
 4. 새 기기에서 자동 백업에 사용할 폴더를 다시 연결합니다.
 
+가져올 수 있는 파일 크기는 50MiB까지입니다. 복원 확인 중에 화면을 돌리거나 앱을 다시 열어도 선택한 파일의 요약을 확인할 수 있습니다. 파일을 옮기거나 지워서 열리지 않으면 **백업 파일 가져오기**에서 다시 선택하세요. 확인창에서 취소하면 현재 기록을 유지합니다.
+
 **가져오기는 현재 데이터를 전체 교체합니다.** 복원 직전 데이터는 앱 내부 보호 백업에 남으며 **설정 → 보호 백업**에서 외부로 내보낼 수 있습니다. 앱을 삭제하면 내부 기록과 보호 백업도 삭제됩니다. 백업 JSON은 암호화하지 않으며, 앱 잠금·화면 보호도 외부 백업 파일에는 적용되지 않습니다.
 
 <a href="docs/screenshots/19-backup.png"><img src="docs/screenshots/19-backup.png" alt="자동 백업 폴더·주기·보관 개수 설정" width="280"></a>
@@ -603,5 +605,5 @@ Android 13 이상에서는 알림 권한이 없으면 첫 실행에 OS 권한 �
 
 - [오류 신고·기능 제안](https://github.com/poyal/perilog/issues) · [이메일 문의](mailto:poyal.work@gmail.com)
 - [전체 화면 안내](docs/화면-안내.md) · [텍스트 사용 안내](README.md)
-- [버전별 변경 내역](https://github.com/poyal/perilog/releases) · [검증 기록](docs/releases/v1.0.18/AGENTS.md)
+- [버전별 변경 내역](https://github.com/poyal/perilog/releases) · [검증 기록](docs/releases/v1.0.19/AGENTS.md)
 - [개발·빌드 안내](docs/development.md) · [릴리즈 운영 가이드](docs/release.md)

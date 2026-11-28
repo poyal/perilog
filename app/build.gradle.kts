@@ -16,8 +16,8 @@ android {
         applicationId = "com.poyal.perilog"
         minSdk = 30
         targetSdk = 36
-        versionCode = 19
-        versionName = "1.0.18"
+        versionCode = 20
+        versionName = "1.0.19"
         testInstrumentationRunner = "com.poyal.perilog.PerilogTestRunner"
     }
     signingConfigs {
@@ -36,10 +36,18 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (signingFile.exists()) signingConfig = signingConfigs.getByName("personal")
         }
+        if (providers.gradleProperty("performance").isPresent) create("benchmark") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".benchmark"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
+    sourceSets.getByName("androidTest").java.srcDir("src/sharedTest/java")
+    sourceSets.findByName("benchmark")?.java?.srcDir("src/sharedTest/java")
     if (providers.gradleProperty("captureScreenshots").isPresent) {
         sourceSets.getByName("androidTest").java.srcDir("../docs/capture")
     }
@@ -83,5 +91,6 @@ dependencies {
     // Compose's transitive Espresso 3.5 uses InputManager.getInstance, removed in API 37.
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4-accessibility")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

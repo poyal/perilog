@@ -4,6 +4,9 @@ package com.poyal.perilog.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -18,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -48,14 +52,14 @@ val Coral=Color(0xFFF47761)
     }
 }
 internal val light=lightColorScheme(
-    primary=Color(0xFF2476CF),onPrimary=Color.White,primaryContainer=Color(0xFFDDEFFF),onPrimaryContainer=Color(0xFF12345A),
+    primary=Color(0xFF246EC1),onPrimary=Color.White,primaryContainer=Color(0xFFDDEFFF),onPrimaryContainer=Color(0xFF12345A),
     secondary=Color(0xFFB34E3B),onSecondary=Color.White,secondaryContainer=Color(0xFFFFEAE3),onSecondaryContainer=Color(0xFF873B2E),
     tertiary=Color(0xFF337D77),onTertiary=Color.White,tertiaryContainer=Color(0xFFDEF2EE),onTertiaryContainer=Color(0xFF205951),
     background=Color(0xFFE7F5FF),onBackground=Color(0xFF12345A),surface=Color(0xFFFFFCF7),onSurface=Color(0xFF12345A),
-    surfaceVariant=Color(0xFFEAF2F8),onSurfaceVariant=Color(0xFF526B86),surfaceTint=Color(0xFF2476CF),
+    surfaceVariant=Color(0xFFEAF2F8),onSurfaceVariant=Color(0xFF526B86),surfaceTint=Color(0xFF246EC1),
     surfaceContainerLowest=Color.White,surfaceContainerLow=Color(0xFFFFFCF7),surfaceContainer=Color(0xFFF4F8FC),
     surfaceContainerHigh=Color(0xFFEAF2F8),surfaceContainerHighest=Color(0xFFDDEAF5),
-    outline=Color(0xFF8198AF),outlineVariant=Color(0xFFD7E4EF),inverseSurface=Color(0xFF203A54),inverseOnSurface=Color.White,inversePrimary=Color(0xFFA9D3FF),
+    outline=Color(0xFF738BA2),outlineVariant=Color(0xFFD7E4EF),inverseSurface=Color(0xFF203A54),inverseOnSurface=Color.White,inversePrimary=Color(0xFFA9D3FF),
     error=Color(0xFFAC3F33),onError=Color.White,errorContainer=Color(0xFFFFE5DF),onErrorContainer=Color(0xFF792B22))
 internal val dark=darkColorScheme(
     primary=Color(0xFFA9D3FF),onPrimary=Color(0xFF103252),primaryContainer=Color(0xFF294F72),onPrimaryContainer=Color(0xFFE3F0FF),
@@ -103,7 +107,8 @@ internal val dark=darkColorScheme(
     }
 }
 @Composable fun Page(title:String,subtitle:String="",back:(()->Unit)?=null,brand:Boolean=false,
-    actions:@Composable RowScope.()->Unit={},footer:(@Composable ()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
+    actions:@Composable RowScope.()->Unit={},footer:(@Composable ()->Unit)?=null,
+    listItems:(LazyListScope.()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // A landscape keyboard can leave less room than the header + save bar.
         // Keep the focused input visible; the title/back button returns with keyboard dismissal.
@@ -114,7 +119,14 @@ internal val dark=darkColorScheme(
         val sideActions=compactInput && footer!=null && maxHeight<180.dp && maxWidth>=500.dp
         Layout(modifier=Modifier.fillMaxSize(),content={
             Box {if(!compactInput)ScreenHeader(title,subtitle,back,brand,actions)}
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+            if (listItems != null) LazyColumn(
+                modifier = Modifier.fillMaxSize().testTag("history-list"),
+                contentPadding = PaddingValues(start=20.dp,end=20.dp,bottom=24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                item { Column(verticalArrangement=Arrangement.spacedBy(14.dp),content=content) }
+                listItems()
+            } else Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
                 content();Spacer(Modifier.height(10.dp))
             }
             Box {footer?.let { Surface(color=MaterialTheme.colorScheme.background){Box(Modifier.padding(horizontal=20.dp,vertical=if(compactInput)4.dp else 10.dp)){it()}} }}
@@ -135,6 +147,20 @@ internal val dark=darkColorScheme(
                 else actions.placeRelative(0,height-actions.height)
             }
         }
+    }
+}
+
+@Composable internal fun <T> HistoryPage(title:String, subtitle:String, entries:List<T>, id:(T)->String,
+    back:(()->Unit)?=null, actions:@Composable RowScope.()->Unit={}, row:@Composable (T)->Unit,
+    controls:@Composable ColumnScope.()->Unit) {
+    // Keep short journals in the original scrolling form. Beyond a month of
+    // daily rows, only compose the viewport and let Compose retain keyed rows.
+    val useLazyList = entries.size > 30
+    Page(title, subtitle, back, actions=actions, listItems=if (useLazyList) {
+        { items(entries, key=id) { row(it) } }
+    } else null) {
+        controls()
+        if (!useLazyList) entries.forEach { entry -> key(id(entry)) { row(entry) } }
     }
 }
 @Composable fun EditorPage(title:String,subtitle:String,dirty:Boolean,back:()->Unit,save:()->Unit,enabled:Boolean=true,saveLabel:String="저장",busy:Boolean=false,content:@Composable ColumnScope.()->Unit) {

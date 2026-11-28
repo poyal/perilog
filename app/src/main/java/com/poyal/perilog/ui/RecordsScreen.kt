@@ -43,7 +43,12 @@ import kotlinx.coroutines.launch
     var choosingPeriod by rememberSaveable{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     val entries=s.visibleRecords().sortedWith(compareByDescending<Treatment>{it.date}.thenByDescending{it.createdAt})
-    Page("기록","하루의 기록을 차곡차곡",actions={
+    val filtered=entries.filter{t->(if(calendar)t.date==selected else !period || t.date in from..to) &&
+        (type=="전체" || t.kind==if(type=="기계투석")"MACHINE"else"MANUAL") &&
+        (status=="전체 상태" || t.complete()==(status=="완료"))}
+    HistoryPage("기록","하루의 기록을 차곡차곡",filtered,{it.id},row={ t ->
+        RecordCard(t,t.compositionName(s),t.compositionColor(s),open={edit(t.id,t.kind,t.date)},delete={deleting=t},items={itemDetailsId=t.id})
+    },actions={
         IconButton(onClick={newDate=if(calendar)selected else today();adding=!adding},modifier=Modifier.size(48.dp)) {
             Icon(Icons.Outlined.Add,"기록 추가",Modifier.size(28.dp),tint=MaterialTheme.colorScheme.primary)
         }
@@ -100,13 +105,7 @@ import kotlinx.coroutines.launch
         } else {
             if(period)DateRangeControl(LocalDate.parse(from),LocalDate.parse(to),{choosingPeriod=true},enabled=range=="기간 지정")
         }
-        val filtered=entries.filter{t->(if(calendar)t.date==selected else !period || t.date in from..to) &&
-            (type=="전체" || t.kind==if(type=="기계투석")"MACHINE"else"MANUAL") &&
-            (status=="전체 상태" || t.complete()==(status=="완료"))}
         if(filtered.isEmpty()) Paper { Text("아직 기록이 없어요.");if(!calendar || selected<=today())Action("이 날짜에 기록하기",{newDate=if(calendar)selected else today();adding=true}) }
-        filtered.forEach { t -> key(t.id) {
-            RecordCard(t,t.compositionName(s),t.compositionColor(s),open={edit(t.id,t.kind,t.date)},delete={deleting=t},items={itemDetailsId=t.id})
-        } }
     }
     if(choosingPeriod)DateRangeDialog(LocalDate.parse(from),LocalDate.parse(to),{choosingPeriod=false}){start,end->
         from=start.toString();to=end.toString();range="기간 지정";period=true;choosingPeriod=false

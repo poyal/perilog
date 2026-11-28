@@ -192,7 +192,17 @@ private fun backupTime(at:Long)=Instant.ofEpochMilli(at).atZone(ZoneId.systemDef
 @Composable fun DataSettingsScreen(s:Snapshot,vm:JournalViewModel,section:String,back:()->Unit) {
     val context=LocalContext.current
     val busy by vm.busy.collectAsState()
-    var restoring by remember{mutableStateOf<Snapshot?>(null)}
+    var pendingUri by rememberSaveable{mutableStateOf<String?>(null)}
+    var restoring by remember(pendingUri){mutableStateOf<Snapshot?>(null)}
+    LaunchedEffect(pendingUri) {
+        val source = pendingUri ?: return@LaunchedEffect
+        try { restoring = vm.app.backup.read(Uri.parse(source)) }
+        catch (e: Exception) {
+            if(e is kotlinx.coroutines.CancellationException) throw e
+            pendingUri = null
+            vm.message.emit("백업 파일을 다시 선택해 주세요. ${e.message.orEmpty()}")
+        }
+    }
     var reset by rememberSaveable{mutableStateOf(false)}
     var files by remember{mutableStateOf<List<Pair<String,Uri>>>(emptyList())}
     var protection by remember{mutableStateOf<List<File>>(emptyList())}
@@ -201,11 +211,11 @@ private fun backupTime(at:Long)=Instant.ofEpochMilli(at).atZone(ZoneId.systemDef
     val folder=device[DeviceKeys.folder]
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->if(uri!=null)vm.act("파일로 내보냈어요"){vm.app.backup.export(uri)}}
     val exportProtected=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->if(uri!=null)exportProtectionPath?.let{path->vm.act("보호 백업을 내보냈어요"){withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri,"wt")!!.use{it.write(File(path).readBytes())}}}}}
-    val import=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)vm.act{restoring=vm.app.backup.read(uri)}}
+    val import=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)pendingUri=uri.toString()}
     LaunchedEffect(section,folder,device[DeviceKeys.lastBackup],restoring) {
         withContext(Dispatchers.IO) {
             if(section=="transfer")files=runCatching {folder?.let{DocumentFile.fromTreeUri(context,Uri.parse(it))?.listFiles()?.filter{f->f.name?.startsWith("perilog-auto-")==true}?.sortedByDescending{it.name}?.map{(it.name ?: "백업") to it.uri}}}.getOrNull() ?: emptyList()
-            if(section=="protection")protection=File(context.filesDir,"protection").listFiles()?.sortedByDescending{it.name} ?: emptyList()
+            if(section=="protection")protection=File(context.filesDir,"protection").listFiles()?.filter{it.extension=="json"}?.sortedByDescending{it.name} ?: emptyList()
         }
     }
     val title=when(section){"transfer"->"내보내기·가져오기";"protection"->"보호 백업";else->"데이터 초기화"}
@@ -221,7 +231,7 @@ private fun backupTime(at:Long)=Instant.ofEpochMilli(at).atZone(ZoneId.systemDef
                 }
                 if(files.isNotEmpty())Paper {
                     Section("연결한 폴더의 최근 자동 백업")
-                    files.take(10).forEach{(name,uri)->SmallButton(onClick={vm.act{restoring=vm.app.backup.read(uri)}},enabled=!busy){Text(name)}}
+                    files.take(10).forEach{(name,uri)->SmallButton(onClick={pendingUri=uri.toString()},enabled=!busy){Text(name)}}
                 }
             }
             "protection"->Paper {
@@ -239,8 +249,8 @@ private fun backupTime(at:Long)=Instant.ofEpochMilli(at).atZone(ZoneId.systemDef
             }
         }
     }
-    restoring?.let{incoming->Confirm("백업으로 전체 복원할까요?","${backupTime(incoming.exportedAt)}\n치료 ${incoming.treatments.size}건 · 품목 ${incoming.products.size}개 · 입고 ${incoming.receipts.size}건\n병원 일정 ${incoming.appointments.size}건 · 진료과 ${incoming.departments.size}개 · 검사·치료 항목 ${incoming.careTemplates.size}개 · 연락처 ${incoming.contacts.size}개\n현재 데이터는 앱 내부에 보호 백업한 뒤 교체합니다.",{restoring=null}){
-        vm.act("데이터를 복원했어요"){vm.app.backup.restore(incoming);Reminders.schedule(context,incoming.preferences);restoring=null;back()}
+    restoring?.let{incoming->Confirm("백업으로 전체 복원할까요?","${backupTime(incoming.exportedAt)}\n치료 ${incoming.treatments.size}건 · 품목 ${incoming.products.size}개 · 입고 ${incoming.receipts.size}건\n병원 일정 ${incoming.appointments.size}건 · 진료과 ${incoming.departments.size}개 · 검사·치료 항목 ${incoming.careTemplates.size}개 · 연락처 ${incoming.contacts.size}개\n현재 데이터는 앱 내부에 보호 백업한 뒤 교체합니다.",{pendingUri=null}){
+        vm.act("데이터를 복원했어요"){vm.app.backup.restore(incoming);Reminders.schedule(context,incoming.preferences);pendingUri=null;back()}
     }}
     if(reset)Confirm("모든 앱 데이터를 초기화할까요?","현재 데이터는 보호 백업으로 남깁니다. 기록·재고·설정을 초기화하고 자동 백업 폴더 연결을 해제합니다. 외부 파일은 삭제하지 않아요.",{reset=false}){
         vm.act("초기화했어요"){vm.app.backup.protect();vm.repository.restore(Snapshot());context.deviceStore.edit{val requested=it[DeviceKeys.notificationRequested];it.clear();requested?.let{value->it[DeviceKeys.notificationRequested]=value}};WorkManager.getInstance(context).cancelUniqueWork("perilog-backup");Reminders.schedule(context,Preferences());reset=false;back()}

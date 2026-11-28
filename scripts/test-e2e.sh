@@ -6,7 +6,7 @@ PERILOG_SERIAL="${PERILOG_SERIAL:-emulator-5554}"
 case "$PERILOG_SERIAL" in emulator-*) ;; *) echo 'PERILOG_SERIAL must be a development emulator.' >&2; exit 1;; esac
 PERILOG_PROFILE="${1:-normal}"
 case "$PERILOG_PROFILE" in normal|large|all) ;; *) echo 'Usage: test-e2e.sh [normal|large|all]' >&2; exit 1;; esac
-PERILOG_TEST_TARGET="${PERILOG_TEST_TARGET:-com.poyal.perilog.AppFlowTest,com.poyal.perilog.AppointmentFlowTest,com.poyal.perilog.CalendarFlowTest,com.poyal.perilog.UiComponentsTest,com.poyal.perilog.TemporalControlsTest,com.poyal.perilog.TopSnackbarHostTest,com.poyal.perilog.ReplenishmentFlowTest,com.poyal.perilog.StockForecastFlowTest,com.poyal.perilog.WidgetFlowTest,com.poyal.perilog.SettingsFlowTest,com.poyal.perilog.PrivacyFlowTest,com.poyal.perilog.UpdatesFlowTest,com.poyal.perilog.UsabilityFlowTest}"
+PERILOG_TEST_TARGET="${PERILOG_TEST_TARGET:-$(python3 scripts/check-e2e-results.py --default-targets)}"
 PERILOG_RESULTS_DIR="${PERILOG_RESULTS_DIR:-$PWD/.tools/e2e-results}"
 export ANDROID_SERIAL="$PERILOG_SERIAL"
 PERILOG_ADB="${ANDROID_HOME:-$PWD/.tools/android-sdk}/platform-tools/adb"
@@ -43,7 +43,11 @@ run_profile() {
   adb_device shell cmd connectivity airplane-mode enable
   adb_device shell settings put secure show_ime_with_hard_keyboard 1
   perilog_test_status=0
-  ./scripts/build.sh :app:connectedDebugAndroidTest \
+  # A failed/empty invocation must never inherit the previous profile's XML.
+  if [ -d app/build/outputs/androidTest-results/connected ]; then
+    find app/build/outputs/androidTest-results/connected -name 'TEST-*.xml' -type f -delete
+  fi
+  ./scripts/build.sh :app:connectedDebugAndroidTest --rerun \
     "-Pandroid.testInstrumentationRunnerArguments.class=$PERILOG_TEST_TARGET" \
     -Pandroid.testInstrumentationRunnerArguments.timeout_msec=120000 \
     -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true > "$output/run.log" 2>&1 || perilog_test_status=$?
@@ -54,6 +58,9 @@ run_profile() {
   done
   adb_device logcat -d -t 2500 > "$output/logcat.txt"
   cat "$output/run.log"
+  if [ "$perilog_test_status" = 0 ]; then
+    python3 scripts/check-e2e-results.py "$output/results" "$PERILOG_TEST_TARGET" || perilog_test_status=$?
+  fi
   return "$perilog_test_status"
 }
 if [ "$PERILOG_PROFILE" = all ]; then run_profile normal; run_profile large; else run_profile "$PERILOG_PROFILE"; fi

@@ -15,6 +15,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.poyal.perilog.data.*
+import com.poyal.perilog.benchmark.ArchiveFixture
 import com.poyal.perilog.domain.orderedContacts
 import com.poyal.perilog.ui.JournalViewModel
 import com.poyal.perilog.widget.*
@@ -126,6 +127,29 @@ class WidgetFlowTest {
         await {ui.onAllNodesWithText("오늘 기록 시작").fetchSemanticsNodes().isNotEmpty()}
     }
     @After fun cleanup() {unmount();runBlocking {WidgetUpdates.refresh(app)}}
+
+    @Test fun savedRecordRefreshesMountedWidgetWithOneFiveAndTenYearsOfHistory() {
+        val today = LocalDate.now()
+        for (years in listOf(1L, 5L, 10L)) {
+            val first = today.minusDays(1).minusYears(years).minusDays(1)
+            val days = (today.toEpochDay() - first.toEpochDay()).toInt()
+            val archive = ArchiveFixture(days, today, mixed = true).build()
+            runBlocking { app.repository.restore(archive) }
+            mount(DailyRecordWidgetReceiver::class.java)
+            await { "오늘 활력 상태 미완료" in descriptions() && "어제 활력 상태 완료" in descriptions() }
+            val record = Treatment(id = "widget-today", date = today.toString(), weightGrams = 61000,
+                systolic = 120, diastolic = 80, initialDrain = 2300, machineUf = 600, items = archive.templates.single().items)
+            val start = android.os.SystemClock.elapsedRealtime()
+            runBlocking { app.repository.save(record, true) }
+            // Observe the host's RemoteViews after the normal repository observer refreshes it.
+            await { descriptions().containsAll(listOf("오늘 활력 상태 완료", "오늘 투석 기록 완료", "오늘 사용 구성 완료")) }
+            instrumentation.sendStatus(2, Bundle().apply {
+                putString("archive_timing", "${years}y/widgetReadyMs=${android.os.SystemClock.elapsedRealtime() - start}")
+            })
+            assertEquals(1, snapshot().usages.count { it.id == record.id && !it.cancelled })
+            unmount()
+        }
+    }
     @Test fun resizingSameRecordWidgetImmediatelyReflowsWithoutRefresh() {
         for(provider in listOf(DailyRecordWidgetReceiver::class.java,CompactRecordWidgetReceiver::class.java)) {
             mount(provider,height=274,width=303)

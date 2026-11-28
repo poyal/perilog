@@ -14,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.poyal.perilog.data.*
 import com.poyal.perilog.domain.*
@@ -36,7 +35,40 @@ import java.time.LocalDate
     val dates=period!="전체 기간"
     val filtered=history.filterStockHistory(StockHistoryType.entries.find{it.label==type},productId,
         if(dates)from else null,if(dates)to else null,when(status){"유효한 내역"->false;"취소된 내역"->true;else->null})
-    Page("재고 이력","입고·사용·추가·손실을 한곳에서 확인해요",back) {
+    HistoryPage("재고 이력","입고·사용·추가·손실을 한곳에서 확인해요",filtered,{it.id},back,row={e->
+        Paper(Modifier.testTag("stock-history-${e.id}")) {
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment=Alignment.CenterVertically) {
+                Surface(color=MaterialTheme.colorScheme.primaryContainer,shape=RoundedCornerShape(10.dp)) {
+                    Text(e.type.label,Modifier.padding(horizontal=10.dp,vertical=5.dp),color=MaterialTheme.colorScheme.onPrimaryContainer,fontWeight=FontWeight.SemiBold)
+                }
+                Hint(e.date)
+                if(e.cancelled)Text("취소됨",color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            e.lines.forEach{line->
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    s.products.find{it.id==line.productId}?.let{ColorDot(it.color,20,it.name)}
+                    Text(line.name,Modifier.weight(1f))
+                    Text(e.quantityLabel(line),fontWeight=FontWeight.Bold,
+                        color=if(e.cancelled)MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                }
+            }
+            if(e.description.isNotBlank())Hint(e.description)
+            MemoBlock(e.memo)
+            ButtonRow {
+                if(e.type==StockHistoryType.RECEIPT && !e.cancelled) {
+                    SmallButton(onClick={navigate("receipt/${e.sourceId}")}){Text("수정")}
+                    SmallButton(onClick={cancellingId=e.id},contentColor=MaterialTheme.colorScheme.error){Text("입고 취소")}
+                }
+                if(e.type==StockHistoryType.USAGE) {
+                    e.treatmentId?.let{id->SmallButton(onClick={openTreatment(id)}){Text("기록 보기")}}
+                    if(!e.cancelled)SmallButton(onClick={cancellingId=e.id},contentColor=MaterialTheme.colorScheme.error){Text("사용 취소")}
+                }
+                if(e.type in listOf(StockHistoryType.ADD,StockHistoryType.LOSS) && !e.cancelled)
+                    SmallButton(onClick={cancellingId=e.id},contentColor=MaterialTheme.colorScheme.error){Text("조정 취소")}
+            }
+        }
+    }) {
         Paper {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 SelectionBox("이력 종류",type,listOf("전체")+StockHistoryType.entries.map{it.label},{type=it},Modifier.weight(1f))
@@ -51,8 +83,7 @@ import java.time.LocalDate
                             Text("이력 품목",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                                 selected?.let{ColorDot(it.color,14,it.name)}
-                                Text(selected?.name ?: "전체 품목",Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium,
-                                    maxLines=1,overflow=TextOverflow.Ellipsis)
+                                Text(selected?.name ?: "전체 품목",Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium)
                                 Icon(Icons.Outlined.ExpandMore,null,Modifier.size(18.dp))
                             }
                         }
@@ -78,40 +109,6 @@ import java.time.LocalDate
         Action("+ 일괄 입고 등록",{navigate("receipt/new")},s.products.isNotEmpty())
         Section("${filtered.size}건")
         if(filtered.isEmpty())Paper{Hint("선택한 조건에 해당하는 재고 이력이 없어요.")}
-        filtered.forEach{e->key(e.id){
-            Paper(Modifier.testTag("stock-history-${e.id}")) {
-                FlowRow(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp),
-                    itemVerticalAlignment=Alignment.CenterVertically) {
-                    Surface(color=MaterialTheme.colorScheme.primaryContainer,shape=RoundedCornerShape(10.dp)) {
-                        Text(e.type.label,Modifier.padding(horizontal=10.dp,vertical=5.dp),color=MaterialTheme.colorScheme.onPrimaryContainer,fontWeight=FontWeight.SemiBold)
-                    }
-                    Hint(e.date)
-                    if(e.cancelled)Text("취소됨",color=MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                e.lines.forEach{line->
-                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        s.products.find{it.id==line.productId}?.let{ColorDot(it.color,20,it.name)}
-                        Text(line.name,Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
-                        Text(e.quantityLabel(line),fontWeight=FontWeight.Bold,
-                            color=if(e.cancelled)MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                    }
-                }
-                if(e.description.isNotBlank())Hint(e.description)
-                MemoBlock(e.memo)
-                ButtonRow {
-                    if(e.type==StockHistoryType.RECEIPT && !e.cancelled) {
-                        SmallButton(onClick={navigate("receipt/${e.sourceId}")}){Text("수정")}
-                        SmallButton(onClick={cancellingId=e.id},contentColor=MaterialTheme.colorScheme.error){Text("입고 취소")}
-                    }
-                    if(e.type==StockHistoryType.USAGE) {
-                        e.treatmentId?.let{id->SmallButton(onClick={openTreatment(id)}){Text("기록 보기")}}
-                        if(!e.cancelled)SmallButton(onClick={cancellingId=e.id},contentColor=MaterialTheme.colorScheme.error){Text("사용 취소")}
-                    }
-                    if(e.type in listOf(StockHistoryType.ADD,StockHistoryType.LOSS) && !e.cancelled)
-                        SmallButton(onClick={cancellingId=e.id},contentColor=MaterialTheme.colorScheme.error){Text("조정 취소")}
-                }
-            }
-        }}
     }
     if(choosingPeriod)DateRangeDialog(LocalDate.parse(from),LocalDate.parse(to),{choosingPeriod=false}){start,end->
         from=start.toString();to=end.toString();period="기간 지정";choosingPeriod=false

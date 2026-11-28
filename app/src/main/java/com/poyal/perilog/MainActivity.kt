@@ -46,7 +46,9 @@ class MainActivity: FragmentActivity() {
             WindowCompat.setDecorFitsSystemWindows(window,false)
         }
         enableEdgeToEdge()
-        setContent { PerilogTheme(themeMode) { Box(Modifier.fillMaxSize()) {
+        setContent {
+            androidx.activity.compose.ReportDrawnWhen { privacyLoaded }
+            PerilogTheme(themeMode) { Box(Modifier.fillMaxSize()) {
             if(privacyLoaded) JournalApp(unlocked = unlocked,widgetRequest=widgetRequest,onWidgetHandled={widgetRequest=null})
             if(!unlocked) Surface(Modifier.fillMaxSize()) {
                 Column(Modifier.padding(32.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally) {

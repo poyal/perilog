@@ -10,6 +10,11 @@ import android.os.PowerManager
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
 import androidx.core.view.ViewCompat
@@ -147,6 +152,89 @@ class AppFlowTest {
         assertNull(snapshot().treatments.single{it.kind=="MANUAL"}.manualDrain);stock(6)
         tab("재고");node("6").assertExists()
     }
+    @Test fun doubleTapSaveThenBackupAndRestoreKeepsOneUsageAndItsOriginalId() {
+        click("오늘 기록 시작"); beforeAndTemplate()
+        input("초기배액량","2300"); input("기계 제수량","600")
+        hideKeyboard()
+        show(node("기록 저장")).performTouchInput { doubleClick() }
+        await { snapshot().treatments.size == 1 }
+        val saved = snapshot().treatments.single()
+        assertEquals(900, saved.totalUf()); stock(8)
+        tab("기록")
+        show(compose.onNodeWithTag("record-menu-${saved.id}")).performClick(); click("삭제")
+        click("확인"); await { snapshot().treatments.isEmpty() }; stock(10)
+        click("되돌리기"); await { snapshot().treatments.size == 1 }; stock(8)
+        val file = File(app.cacheDir, "daily-round-trip.json")
+        try {
+            runBlocking {
+                val uri = Uri.fromFile(file)
+                app.backup.export(uri)
+                app.repository.restore(Snapshot())
+                app.backup.restore(app.backup.read(uri))
+            }
+            compose.activityRule.scenario.recreate()
+            val restored = snapshot()
+            assertEquals(saved, restored.treatments.single())
+            val usage = restored.usages.single()
+            assertEquals(saved.id, usage.id); assertFalse(usage.cancelled)
+            assertEquals(saved.items, usage.items); stock(8)
+            tab("재고"); show(node("8")).assertIsDisplayed()
+        } finally { file.delete() }
+    }
+
+    @Test fun longStockItemNameAndQuantityRemainReadableInHistory() {
+        val name = "야간 치료를 위해 별도로 보관하는 투석액 고농도 포도당 보라색 포장 이천 밀리리터"
+        runBlocking {
+            val s = app.repository.snapshot()
+            app.repository.restore(s.copy(products = listOf(p.copy(name = name))))
+        }
+        tab("재고"); click("이력")
+        fun assertReadable(node: SemanticsNodeInteraction, description: String) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            show(node).assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            val last = layout.lineCount - 1
+            val bounds = (0..last).map { line -> layout.getLineLeft(line) to layout.getLineRight(line) }
+            // Compose measures glyph advances in fractional pixels but exposes integer layout sizes.
+            val details = "$description: size=${layout.size}, lines=$bounds, bottom=${layout.getLineBottom(last)}"
+            if (layout.hasVisualOverflow) android.util.Log.i("PerilogTextLayout", details)
+            assertFalse(details, (0..last).any(layout::isLineEllipsized))
+            assertEquals(details, layout.layoutInput.text.length, layout.getLineEnd(last, visibleEnd = true))
+            assertTrue(details, bounds.all { (left, right) -> left >= -1f && right <= layout.size.width + 1f })
+            assertTrue(details, layout.getLineBottom(last) <= layout.size.height + 1f)
+        }
+        for (theme in listOf("LIGHT", "DARK")) {
+            runBlocking { app.repository.preferences(snapshot().preferences.copy(darkMode = theme)) }
+            await("Rendered $theme background") {
+                val pixels = compose.onRoot().captureToImage().toPixelMap()
+                (pixels[1, pixels.height / 3].luminance() < .2f) == (theme == "DARK")
+            }
+            assertReadable(compose.onNodeWithText("전체 품목", useUnmergedTree = true), "$theme 전체 품목 필터")
+            assertReadable(compose.onNodeWithText(name, useUnmergedTree = true), "$theme 재고 이력 품목명")
+            assertReadable(compose.onNodeWithText("+10 EA", useUnmergedTree = true), "$theme 입고 수량과 단위")
+            assertEquals(10, inventory(snapshot()).products.getValue(p.id).balance)
+            screenshot("stock-history-long-name-$theme.png")
+            select("이력 품목", name)
+            val selected = hasText(name) and hasAnyAncestor(hasContentDescription("이력 품목"))
+            assertReadable(compose.onNode(selected, useUnmergedTree = true), "$theme 선택한 품목 필터")
+            select("이력 품목", "전체 품목")
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun backupSettingsExposeNamedReachableActions() {
+        compose.onNodeWithContentDescription("설정").performClick()
+        click("데이터 내보내기·가져오기")
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            compose.enableAccessibilityChecks()
+            compose.onRoot().tryPerformAccessibilityChecks()
+        }
+        listOf("전체 데이터 내보내기", "백업 파일 가져오기").forEach { label ->
+            show(compose.onNode(hasText(label) and hasClickAction())).assertIsDisplayed()
+        }
+    }
+
     @Test fun deletingRecordCancelsUsageAndUndoRestoresItWithoutAllocationWarnings() {
         runBlocking {
             val s=snapshot()
@@ -517,8 +605,9 @@ class AppFlowTest {
         val original=snapshot()
         tab("기록");compose.onNodeWithContentDescription("기록 추가").performClick();click("추가투석 기록 추가")
         input("배액무게","2.5");val current=editingRecord()
-        click("어제");compose.onNodeWithTag("date-record-machine-other").assertDoesNotExist()
-        compose.onNodeWithTag("date-record-manual-new").assertExists()
+        click("어제")
+        show(compose.onNodeWithTag("date-record-manual-new")).assertIsDisplayed()
+        compose.onNodeWithTag("date-record-machine-other").assertDoesNotExist()
         compose.activityRule.scenario.recreate();click("취소")
         assertEquals(current,editingRecord());assertDatabaseUnchanged(original)
         click("어제");show(compose.onNodeWithTag("date-record-manual-new")).performClick()
@@ -640,6 +729,30 @@ class AppFlowTest {
         back();node("리스트").assertIsSelected()
         click("캘린더");node("캘린더").assertIsSelected()
     }
+    @Test fun deepRecordAndStockHistoryRowsOpenTheSameTreatment() {
+        val items = listOf(Item(p.id, p.name, 1))
+        val records = (1..45).map { day -> Treatment(id="history-$day",
+            date=LocalDate.now().minusDays(day.toLong()).toString(), items=items,
+            saved=true, usageConfirmed=true, createdAt=day.toLong()) }
+        runBlocking {
+            val initial = app.repository.snapshot()
+            app.repository.restore(initial.copy(treatments=records,
+                usages=records.map { Usage(it.id,it.date,items,it.kind,it.createdAt) }))
+        }
+        val oldest = records.last()
+        tab("기록")
+        val list = compose.onNodeWithTag("history-list")
+        show(list).performScrollToKey(oldest.id)
+        compose.onNodeWithTag("record-menu-${oldest.id}").performClick()
+        click("수정"); awaitRecord(oldest.id)
+        back(); tab("재고"); click("이력")
+        list.performScrollToKey("USAGE:${oldest.id}")
+        val row = hasTestTag("stock-history-USAGE:${oldest.id}")
+        show(compose.onNode(hasText("기록 보기") and hasAnyAncestor(row))).performClick()
+        awaitRecord(oldest.id)
+        assertEquals(45, snapshot().usages.size)
+    }
+
     @Test fun spreadsheetZoomPinchFrozenHeadersAndThousandRows() {
         val records=(0 until 1000).map{n->Treatment(id="many-$n",date=LocalDate.now().minusDays(n.toLong()).toString(),
             weightGrams=62250,systolic=120,diastolic=80,initialDrain=2200,machineUf=580,saved=true,usageConfirmed=true)}
@@ -676,15 +789,20 @@ class AppFlowTest {
         assertEquals(100,nodeZoom());compose.onNodeWithTag("record-cell-many-999-0").assertIsDisplayed()
         screenshot("record-table-zoomed.png")
         val originalOrientation=compose.activity.requestedOrientation
+        fun waitForRotatedTable(orientation: Int) = await("Restored table after orientation change") {
+            compose.activity.resources.configuration.orientation == orientation &&
+                compose.onAllNodesWithTag("table-zoom").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithTag("record-cell-detail").fetchSemanticsNodes().isNotEmpty()
+        }
         try {
             compose.activityRule.scenario.onActivity{it.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE}
-            await("Landscape table"){compose.activity.resources.configuration.orientation==Configuration.ORIENTATION_LANDSCAPE}
+            waitForRotatedTable(Configuration.ORIENTATION_LANDSCAPE)
             assertEquals(100,nodeZoom());compose.onNodeWithTag("record-cell-detail").assertIsDisplayed()
             node("기록 열기").assertIsDisplayed();node("전체 열").assertIsDisplayed()
             screenshot("record-table-landscape.png")
         } finally {
             compose.activityRule.scenario.onActivity{it.requestedOrientation=originalOrientation}
-            await("Portrait table"){compose.activity.resources.configuration.orientation==Configuration.ORIENTATION_PORTRAIT}
+            waitForRotatedTable(Configuration.ORIENTATION_PORTRAIT)
         }
         click("전체 열");compose.onNodeWithTag("record-cell-many-999-8").assertIsDisplayed()
         assertEquals(records.toSet(),snapshot().treatments.toSet())

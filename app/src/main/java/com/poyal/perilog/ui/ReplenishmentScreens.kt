@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.poyal.perilog.data.*
 import com.poyal.perilog.domain.*
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import java.time.LocalDate
@@ -347,7 +348,12 @@ import java.time.LocalDate
     var receipt by rememberJsonState("request-receive:$planId") { Receipt(lines=emptyList(),requestPlanId=planId) }
     val original=rememberSaveable { codec.encodeToString(receipt) }
     EditorPage("물품 받았어요","이번에 받은 품목과 수량을 확인해요",codec.encodeToString(receipt)!=original,back,{
-        vm.act("받은 물품을 재고에 더했어요") {vm.repository.receipt(receipt);back()}
+        val savedReceipt = receipt
+        vm.act("받은 물품을 재고에 더했어요", onSuccess = back) {
+            vm.repository.receipt(savedReceipt)
+            // The next receipt uses the remaining quantity from the published snapshot.
+            vm.state.first { current -> savedReceipt in current.receipts }
+        }
     },receipt.date<=today() && receipt.lines.isNotEmpty() && receipt.lines.all { it.quantity in 1..100000 },"받은 수량 저장",vm.busy.collectAsState().value) {
         Paper {Section("${plan.input.visitDate} 입고 요청");DateControl(receipt.date,{receipt=receipt.copy(date=it)},"입고일")}
         progress.forEach { line->key(line.productId) {

@@ -113,6 +113,7 @@ class StockForecastFlowTest {
         ui.activityRule.scenario.recreate()
         click("이 사용으로 계산")
         ui.waitUntil(10000) {snapshot().preferences.stockForecastPattern.mode=="WEEKLY"}
+        ui.waitUntil(10000) {ui.onAllNodesWithText("지정한 사용 구성대로라면").fetchSemanticsNodes().isNotEmpty()}
         show(ui.onNodeWithText("지정한 사용 구성대로라면")).assertIsDisplayed()
         show(ui.onNodeWithText("방문일에 약 10 EA 남을 예상")).assertIsDisplayed()
         assertEquals(before.counts,snapshot().counts);assertEquals(before.usages,snapshot().usages)

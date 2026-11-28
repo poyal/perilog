@@ -164,6 +164,15 @@ class DocumentationCapture {
         ui.onNodeWithTag("record-cell-detail").assertIsDisplayed();shot("44-record-table-zoomed")
         back()
     }
+    @Test fun captureArchiveNavigation() {
+        seed(completeToday=true)
+        ui.waitUntil(10000){ui.onAllNodesWithText("오늘 기록 확인").fetchSemanticsNodes().isNotEmpty()}
+        tab("기록"); shot("08-record-list")
+        tab("재고"); click("이력"); shot("38-stock-history")
+        back(); tab("홈"); ui.onNodeWithContentDescription("설정").performClick()
+        click("자동 백업"); show(ui.onNodeWithText("지금 백업")); shot("19-backup")
+    }
+
     @Test fun captureContactEditor() {
         seed()
         ui.waitUntil(10000){ui.onAllNodesWithText("기록하기").fetchSemanticsNodes().isNotEmpty()}
@@ -174,8 +183,6 @@ class DocumentationCapture {
     @Test fun captureManual() {
         seed()
         ui.waitUntil(10000){ui.onAllNodesWithText("기록하기").fetchSemanticsNodes().isNotEmpty()}
-        ui.onNodeWithContentDescription("설정").performClick()
-        click("화면·표시");click("밝게");click("화면 설정 저장");back();back()
         shot("01-home")
         click("기록하기");show(ui.onNodeWithContentDescription("활력 상태 수정")).performClick()
         shot("02-before-treatment")

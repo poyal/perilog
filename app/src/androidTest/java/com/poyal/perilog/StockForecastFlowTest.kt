@@ -20,6 +20,7 @@ class StockForecastFlowTest {
     private val date=LocalDate.now()
     private fun snapshot()=runBlocking {app.repository.snapshot()}
     private fun show(node:SemanticsNodeInteraction):SemanticsNodeInteraction {
+        ui.waitUntil(15000) { try { node.fetchSemanticsNode(); true } catch (_: AssertionError) { false } }
         val parents=node.onAncestors().filter(hasScrollAction())
         for(i in parents.fetchSemanticsNodes().indices.reversed())runCatching {parents[i].performScrollTo()}
         runCatching {node.performScrollTo()};return node

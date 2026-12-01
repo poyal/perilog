@@ -33,6 +33,8 @@ class AppointmentFlowTest {
     private fun await(condition:()->Boolean)=ui.waitUntil(15000,condition)
     private fun node(text:String)=ui.onNodeWithText(text)
     private fun show(n:SemanticsNodeInteraction):SemanticsNodeInteraction {
+        // Room may finish saving before the new row actions appear in the UI.
+        await { try { n.fetchSemanticsNode(); true } catch (_: AssertionError) { false } }
         val parents=n.onAncestors().filter(hasScrollAction())
         for(index in parents.fetchSemanticsNodes().indices.reversed())runCatching{parents[index].performScrollTo()}
         runCatching{n.performScrollTo()};return n

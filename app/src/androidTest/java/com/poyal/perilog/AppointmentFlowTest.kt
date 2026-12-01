@@ -2,7 +2,6 @@ package com.poyal.perilog
 
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
-import android.net.Uri
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -312,7 +311,7 @@ class AppointmentFlowTest {
         val contact=Contact(name="테스트 연락처",phone="010-0000-0000",emoji="🏥",allowSms=false)
         app.repository.department(d);app.repository.careTemplate(c);app.repository.appointment(a);app.repository.createContact(contact)
         val file=File(app.cacheDir,"appointment-roundtrip.json")
-        app.backup.export(Uri.fromFile(file));val saved=app.backup.read(Uri.fromFile(file))
+        app.backup.export(file);val saved=app.backup.read(file)
         app.repository.restore(Snapshot());app.backup.restore(saved)
         val restored=app.repository.snapshot()
         assertEquals(listOf(d),restored.departments);assertEquals(listOf(c),restored.careTemplates)

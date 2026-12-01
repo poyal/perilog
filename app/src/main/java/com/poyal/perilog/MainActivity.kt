@@ -13,6 +13,8 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.*
 import androidx.compose.material3.*
 import androidx.compose.foundation.layout.*
@@ -28,7 +30,9 @@ import kotlinx.serialization.encodeToString
 
 class MainActivity: FragmentActivity() {
     private var themeMode by mutableStateOf("SYSTEM")
-    private var unlocked by mutableStateOf(false)
+    private var authenticated by mutableStateOf(false)
+    private var sessionReady by mutableStateOf(false)
+    private val unlocked get() = sessionReady && (!lockEnabled || authenticated)
     private var lockEnabled by mutableStateOf(false)
     private var privacyLoaded by mutableStateOf(false)
     private var authMessage by mutableStateOf("")
@@ -55,24 +59,33 @@ class MainActivity: FragmentActivity() {
                     Text(getString(R.string.app_name),style=MaterialTheme.typography.headlineLarge)
                     Text(getString(R.string.app_description),style=MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(32.dp)); Text(authMessage)
-                    Action("기록 열기",{authenticate()},enabled=privacyLoaded)
+                    Action("기록 열기",{authenticate()},enabled=sessionReady)
                 }
             }
         } } }
-        lifecycleScope.launch { app.repository.snapshots.collect {
-            applyPrivacy(it.preferences)
-            themeMode=it.preferences.darkMode
-            val dark=it.preferences.darkMode=="DARK" || (it.preferences.darkMode=="SYSTEM" && resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK==Configuration.UI_MODE_NIGHT_YES)
-            WindowCompat.getInsetsController(window,window.decorView).apply { isAppearanceLightStatusBars=!dark;isAppearanceLightNavigationBars=!dark }
-        } }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                app.repository.snapshots.collect {
+                    val entering = !sessionReady
+                    applyPrivacy(it.preferences)
+                    themeMode=it.preferences.darkMode
+                    val dark=themeMode=="DARK" || (themeMode=="SYSTEM" && resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK==Configuration.UI_MODE_NIGHT_YES)
+                    WindowCompat.getInsetsController(window,window.decorView).apply { isAppearanceLightStatusBars=!dark;isAppearanceLightNavigationBars=!dark }
+                    if (entering && lockEnabled && !authenticated) authenticate()
+                }
+            }
+        }
     }
     private fun applyPrivacy(preferences: Preferences) {
         // Set the window policy before exposing content, including the first frame after restart.
         if(preferences.screenProtection) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // Enabling the lock in this already open session applies on the next entry.
+        if (sessionReady && !lockEnabled && preferences.lock) authenticated=true
+        if (!preferences.lock) authenticated=false
         lockEnabled=preferences.lock
         privacyLoaded=true
-        if(!lockEnabled) unlocked=true
+        sessionReady=true
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -84,16 +97,15 @@ class MainActivity: FragmentActivity() {
     }
     override fun onStart() {
         super.onStart()
-        lifecycleScope.launch {
-            applyPrivacy(app.repository.snapshot().preferences)
-            if(!lockEnabled) unlocked=true else if(!unlocked) authenticate()
-            runCatching{app.backup.automatic()}
-        }
+        lifecycleScope.launch { runCatching{app.backup.automatic()} }
     }
-    override fun onStop() { super.onStop(); if(lockEnabled && !isChangingConfigurations && !authenticating) unlocked=false }
+    override fun onStop() {
+        sessionReady=false
+        authenticated=false
+        super.onStop()
+    }
     private fun authenticate() {
-        if(!privacyLoaded) return
-        if(!lockEnabled) { unlocked=true; return }
+        if(!sessionReady || !lockEnabled) return
         if(authenticating) return
         val authenticators=BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
         if(BiometricManager.from(this).canAuthenticate(authenticators)!=BiometricManager.BIOMETRIC_SUCCESS) {
@@ -101,7 +113,11 @@ class MainActivity: FragmentActivity() {
         }
         authenticating=true
         val prompt=BiometricPrompt(this,ContextCompat.getMainExecutor(this),object: BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { authenticating=false; unlocked=true; authMessage="" }
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                authenticating=false
+                authenticated=lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                authMessage=""
+            }
             override fun onAuthenticationError(errorCode: Int,errString: CharSequence) { authenticating=false; authMessage=errString.toString() }
         })
         prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle(getString(R.string.unlock_title)).setAllowedAuthenticators(authenticators).build())

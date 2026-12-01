@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.res.Configuration
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
-import android.net.Uri
 import android.os.PowerManager
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.test.*
@@ -177,10 +176,9 @@ class AppFlowTest {
         val file = File(app.cacheDir, "daily-round-trip.json")
         try {
             runBlocking {
-                val uri = Uri.fromFile(file)
-                app.backup.export(uri)
+                app.backup.export(file)
                 app.repository.restore(Snapshot())
-                app.backup.restore(app.backup.read(uri))
+                app.backup.restore(app.backup.read(file))
             }
             compose.activityRule.scenario.recreate()
             val restored = snapshot()
@@ -897,8 +895,8 @@ class AppFlowTest {
         app.repository.save(t,true)
         val adjustment=StockAdjustment(productId=p.id,delta=3,memo="누락 수량 추가")
         app.repository.adjustment(adjustment)
-        val file=File(app.cacheDir,"round-trip.json");app.backup.export(Uri.fromFile(file))
-        val imported=app.backup.read(Uri.fromFile(file))
+        val file=File(app.cacheDir,"round-trip.json");app.backup.export(file)
+        val imported=app.backup.read(file)
         app.repository.save(t.copy(items=listOf(Item(p.id,p.name,3))),true);app.backup.restore(imported)
         val restored=app.repository.snapshot()
         assertEquals(11,inventory(restored).products.getValue(p.id).balance)
@@ -906,7 +904,7 @@ class AppFlowTest {
         assertEquals("kg",restored.treatments.single().drainUnit);assertEquals(2195,restored.treatments.single().manualDrain)
         assertTrue(File(app.filesDir,"protection").listFiles()!!.isNotEmpty())
         file.writeText("{broken")
-        try{app.backup.read(Uri.fromFile(file));fail("broken JSON must fail")}catch(_:Exception){}
+        try{app.backup.read(file);fail("broken JSON must fail")}catch(_:Exception){}
         assertEquals(restored.treatments,app.repository.snapshot().treatments)
     }
     @Test fun typedDraftSurvivesActivityRecreationRotationAndDoesNotConsumeStock() {

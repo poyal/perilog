@@ -25,7 +25,7 @@ def violations(relative_path: str, source: str) -> list[str]:
 def main() -> int:
     files = sorted(SOURCE.rglob("*.kt"))
     errors = [error for path in files
-              for error in violations(path.relative_to(SOURCE).as_posix(), path.read_text())]
+              for error in violations(path.relative_to(SOURCE).as_posix(), path.read_text(encoding="utf-8"))]
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1

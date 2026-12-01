@@ -28,7 +28,7 @@ class DeviceCalendarGateway(private val context: Context): CalendarGateway {
             throw CalendarAccessException("연결한 캘린더가 없거나 쓰기 권한이 없어요. 캘린더를 다시 선택해 주세요.")
     }
 
-    override suspend fun find(connection: CalendarConnection, link: CalendarLink): String? = withContext(Dispatchers.IO) {
+    override suspend fun find(connection: CalendarConnection, link: CalendarLink): CalendarEventRef? = withContext(Dispatchers.IO) {
         val columns = arrayOf(Events._ID, Events.CALENDAR_ID, Events.CUSTOM_APP_PACKAGE, Events.CUSTOM_APP_URI, Events.DELETED)
         // Never trust a device-local numeric ID on its own (accounts can be removed/re-added).
         link.remoteId?.let { id ->
@@ -38,7 +38,7 @@ class DeviceCalendarGateway(private val context: Context): CalendarGateway {
                 if(it.moveToFirst() && it.getInt(4) == 0) {
                     if(it.getLong(1).toString() != connection.calendarId || it.getString(2) != context.packageName || it.getString(3) != marker(link))
                         throw CalendarConflictException("기존 일정의 연결 정보를 확인할 수 없어요. 캘린더에서 기존 일정을 확인해 주세요.")
-                    return@withContext id
+                    return@withContext CalendarEventRef(id)
                 }
             }
         }
@@ -49,7 +49,7 @@ class DeviceCalendarGateway(private val context: Context): CalendarGateway {
             ?: throw CalendarRetryException("캘린더 일정 조회에 실패했어요.")
         cursor.use { while(it.moveToNext()) matches += it.getLong(0).toString() }
         if(matches.size > 1) throw CalendarConflictException("같은 예약에 연결된 일정이 여러 개 있어요. 캘린더에서 중복 일정을 정리해 주세요.")
-        matches.singleOrNull()
+        matches.singleOrNull()?.let { CalendarEventRef(it) }
     }
 
     private fun values(payload: CalendarPayload) = ContentValues().apply {
@@ -70,20 +70,23 @@ class DeviceCalendarGateway(private val context: Context): CalendarGateway {
         ContentUris.parseId(uri).toString()
     }
 
-    override suspend fun update(connection: CalendarConnection, link: CalendarLink, payload: CalendarPayload) = withContext(Dispatchers.IO) {
+    override suspend fun update(connection: CalendarConnection, link: CalendarLink, event: CalendarEventRef, payload: CalendarPayload) = withContext(Dispatchers.IO) {
         // Keep ownership checks in the write selection as well as find(), guarding ID reuse.
-        val changed = resolver.update(Events.CONTENT_URI, values(payload), ownedSelection, ownedArgs(connection, link))
+        val changed = resolver.update(Events.CONTENT_URI, values(payload), ownedSelection, ownedArgs(connection, link, event))
         if(changed == 0) {
-            if(find(connection, link) != null) throw CalendarRetryException("일정을 갱신하지 못했어요. 다시 시도해 주세요.")
+            if(find(connection, link.copy(remoteId = event.id)) != null) throw CalendarRetryException("일정을 갱신하지 못했어요. 다시 시도해 주세요.")
             throw CalendarMissingException()
         }
         Unit
     }
 
-    override suspend fun delete(connection: CalendarConnection, link: CalendarLink) = withContext(Dispatchers.IO) {
-        resolver.delete(Events.CONTENT_URI, ownedSelection, ownedArgs(connection, link))
+    override suspend fun delete(connection: CalendarConnection, link: CalendarLink, event: CalendarEventRef) = withContext(Dispatchers.IO) {
+        val deleted = resolver.delete(Events.CONTENT_URI, ownedSelection, ownedArgs(connection, link, event))
+        if (deleted == 0 && find(connection, link.copy(remoteId = event.id)) != null)
+            throw CalendarRetryException("삭제할 일정의 연결 정보가 변경됐어요. 다시 확인할게요.")
         Unit
     }
     private val ownedSelection = "${Events._ID}=? AND ${Events.CALENDAR_ID}=? AND ${Events.CUSTOM_APP_PACKAGE}=? AND ${Events.CUSTOM_APP_URI}=? AND ${Events.DELETED}=0"
-    private fun ownedArgs(c: CalendarConnection, link: CalendarLink) = arrayOf(requireNotNull(link.remoteId), c.calendarId, context.packageName, marker(link))
+    private fun ownedArgs(c: CalendarConnection, link: CalendarLink, event: CalendarEventRef) =
+        arrayOf(event.id, c.calendarId, context.packageName, marker(link))
 }

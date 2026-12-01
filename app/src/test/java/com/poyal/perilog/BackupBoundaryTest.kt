@@ -3,14 +3,19 @@ package com.poyal.perilog
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ProviderInfo
+import android.content.pm.ResolveInfo
 import android.database.Cursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.poyal.perilog.backup.BackupManager
 import com.poyal.perilog.backup.automaticBackupTime
+import com.poyal.perilog.backup.automaticDocumentUri
+import com.poyal.perilog.backup.AutomaticFile
 import com.poyal.perilog.backup.DeviceKeys
 import com.poyal.perilog.backup.deviceStore
 import androidx.datastore.preferences.core.edit
@@ -21,9 +26,11 @@ import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowContentResolver
 import java.io.File
+import java.io.RandomAccessFile
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class)
@@ -40,11 +47,24 @@ class BackupBoundaryTest {
     }
     @After fun close() = db.close()
 
-    @Test fun onlyManagedTimestampsAreEligibleForRetention() {
+    @Test fun onlyAutomaticNamesAreRecognizedInBackupList() {
         assertEquals(15L, automaticBackupTime("perilog-auto-15.json"))
         assertEquals(9L, automaticBackupTime("perilog-auto-9.json"))
         for (name in listOf(null, "personal.json", "perilog-auto-date.json", "perilog-auto-12.json.bak",
                 "perilog-auto-999999999999999999999.json")) assertNull(automaticBackupTime(name))
+    }
+
+    @Test fun automaticDestinationStaysInSelectedProviderAndTree() {
+        val tree = DocumentsContract.buildTreeDocumentUri("backup.test", "folder")
+        val doc = DocumentsContract.buildDocumentUri("backup.test", "new")
+        val anchored = DocumentsContract.buildDocumentUriUsingTree(tree, "new")
+        assertEquals(anchored, automaticDocumentUri(tree, doc))
+        assertEquals(anchored, automaticDocumentUri(tree, anchored))
+        for (invalid in listOf(DocumentsContract.buildDocumentUri("other.test", "new"),
+            DocumentsContract.buildDocumentUriUsingTree(DocumentsContract.buildTreeDocumentUri("backup.test", "other"), "new"),
+            DocumentsContract.buildDocumentUriUsingTree(tree, "folder"))) {
+            assertThrows(IllegalArgumentException::class.java) { automaticDocumentUri(tree, invalid) }
+        }
     }
 
     @Test fun unavailableTreePreservesLastSuccessAndDatabaseAndReportsFailure() = runBlocking {
@@ -78,34 +98,26 @@ class BackupBoundaryTest {
                 remaining -= size
             }
         }
-        val uri = Uri.fromFile(file)
         for (extra in -1L..1L) {
             if (extra > -1L) file.appendBytes(byteArrayOf(32))
             assertEquals(BackupManager.MAX_BYTES + extra, file.length())
             repository.restore(Snapshot(products = listOf(original)))
             val before = repository.snapshot().copy(exportedAt = 0)
             if (extra <= 0L) {
-                backup.restore(backup.read(uri))
+                backup.restore(backup.read(file))
                 assertEquals(listOf(imported), repository.snapshot().products)
             } else {
-                assertThrows(IllegalArgumentException::class.java) { runBlocking { backup.restore(backup.read(uri)) } }
+                assertThrows(IllegalArgumentException::class.java) { runBlocking { backup.restore(backup.read(file)) } }
                 assertEquals(before, repository.snapshot().copy(exportedAt = 0))
             }
         }
     }
 
-    @Test fun failedExternalVerificationRestoresOriginalBytesAndKeepsProtectionCopy() = runBlocking {
-        val doc = File(context.cacheDir, "provider.json")
-        val previous = codec.encodeToString(Snapshot.serializer(), Snapshot(products = listOf(Product(name = "기존 자료"))))
-        doc.writeText(previous)
-        var invalidateNextRead = false
+    private fun document(doc: File, beforeOpen: (String) -> Unit = {}): Uri {
         val provider = object : ContentProvider() {
             override fun onCreate() = true
             override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-                if (mode == "r" && invalidateNextRead) {
-                    invalidateNextRead = false
-                    doc.writeText("{")
-                } else if (mode != "r") invalidateNextRead = true
+                beforeOpen(mode)
                 return ParcelFileDescriptor.open(doc, ParcelFileDescriptor.parseMode(mode))
             }
             override fun query(uri: Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor? = null
@@ -115,9 +127,89 @@ class BackupBoundaryTest {
             override fun getType(uri: Uri) = "application/json"
         }
         val authority = "com.poyal.perilog.test.backup"
-        provider.attachInfo(context, ProviderInfo().apply { this.authority = authority })
+        val info = ProviderInfo().apply {
+            this.authority = authority
+            packageName = context.packageName
+            name = provider.javaClass.name
+            applicationInfo = context.applicationInfo
+        }
+        provider.attachInfo(context, info)
+        shadowOf(context.packageManager).addResolveInfoForIntent(Intent(DocumentsContract.PROVIDER_INTERFACE),
+            ResolveInfo().apply { providerInfo = info })
         ShadowContentResolver.registerProviderInternal(authority, provider)
-        val uri = Uri.parse("content://$authority/document")
+        return DocumentsContract.buildDocumentUri(authority, "backup")
+    }
+
+    @Test fun pickerUrisMustRepresentDocuments() = runBlocking {
+        val file = File(context.cacheDir, "original.json")
+        file.writeText("{}")
+        val protected = backup.protect()
+        for (uri in listOf(Uri.fromFile(file), Uri.parse("content://com.android.calendar/events/1"))) {
+            assertThrows(IllegalArgumentException::class.java) { runBlocking { backup.read(uri) } }
+            assertThrows(IllegalArgumentException::class.java) { runBlocking { backup.export(uri) } }
+            assertThrows(IllegalArgumentException::class.java) { runBlocking { backup.exportProtection(uri, protected) } }
+        }
+        assertEquals("{}", file.readText())
+    }
+
+    @Test fun oversizedExistingDocumentIsRejectedBeforeOpeningForWrite() = runBlocking {
+        val doc = File(context.cacheDir, "existing.json")
+        RandomAccessFile(doc, "rw").use { it.setLength(BackupManager.MAX_BYTES + 1) }
+        val uri = document(doc) { mode -> assertEquals("r", mode) }
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { backup.export(uri) } }
+        assertEquals(BackupManager.MAX_BYTES + 1, doc.length())
+        assertTrue(File(context.filesDir, "protection").listFiles().orEmpty().isEmpty())
+    }
+
+    @Test fun protectionExportPreservesExactBytesAndRejectsOtherSources() = runBlocking {
+        val doc = File(context.cacheDir, "export.json").apply { writeText("") }
+        val uri = document(doc)
+        val protected = backup.protect()
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { backup.exportProtection(uri, doc) } }
+        backup.exportProtection(uri, protected)
+        assertArrayEquals(protected.readBytes(), doc.readBytes())
+        assertEquals(backup.read(protected), backup.read(uri))
+    }
+
+    @Test fun manualExportTransfersDestinationOutOfAutomaticRetention() = runBlocking {
+        val file = File(context.cacheDir, "manual.json").apply { writeText("") }
+        val uri = document(file)
+        val tree = DocumentsContract.buildTreeDocumentUri(requireNotNull(uri.authority), "folder")
+        val tracked = AutomaticFile(DocumentsContract.getDocumentId(uri), "perilog-auto-1.json", "old")
+        val other = AutomaticFile("other", "perilog-auto-2.json", "other")
+        context.deviceStore.edit {
+            it[DeviceKeys.folder] = tree.toString()
+            it[DeviceKeys.automaticFiles] = codec.encodeToString(listOf(tracked, other))
+        }
+        backup.export(uri)
+        val entries = context.deviceStore.data.first()[DeviceKeys.automaticFiles]!!
+        assertEquals(listOf(other), codec.decodeFromString<List<AutomaticFile>>(entries))
+    }
+
+    @Test fun automaticBackupReleasesOnlyObsoleteFolderPermissions() = runBlocking {
+        val resolver = context.contentResolver
+        val old = Uri.parse("content://backup.test/tree/old")
+        val current = Uri.parse("content://backup.test/tree/current")
+        val document = Uri.parse("content://backup.test/document/other")
+        for (uri in listOf(old, current, document)) {
+            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.deviceStore.edit { it[DeviceKeys.folder] = current.toString(); it[DeviceKeys.lastBackup] = System.currentTimeMillis() }
+        backup.automatic()
+        assertEquals(setOf(current, document), resolver.persistedUriPermissions.map { it.uri }.toSet())
+    }
+
+    @Test fun failedExternalVerificationRestoresOriginalBytesAndKeepsProtectionCopy() = runBlocking {
+        val doc = File(context.cacheDir, "provider.json")
+        val previous = codec.encodeToString(Snapshot.serializer(), Snapshot(products = listOf(Product(name = "기존 자료"))))
+        doc.writeText(previous)
+        var invalidateNextRead = false
+        val uri = document(doc) { mode ->
+            if (mode == "r" && invalidateNextRead) {
+                invalidateNextRead = false
+                doc.writeText("{")
+            } else if (mode != "r") invalidateNextRead = true
+        }
         repository.product(Product(name = "새 자료"))
         val before = repository.snapshot().copy(exportedAt = 0)
         assertThrows(IllegalStateException::class.java) { runBlocking { backup.export(uri) } }

@@ -36,7 +36,7 @@ def fixture():
             "audit": [{"id": "compat-audit", "at": 100, "action": "compatibility", "targetId": item["productId"], "before": "20", "after": "15"}],
             "drafts": [{"id": "compat-draft", "treatment": {**treatment, "id": "compat-draft", "saved": False, "usageConfirmed": False, "weightGrams": 64000}},
                        {"id": treatment["id"], "treatment": {**treatment, "weightGrams": 62400}}],
-            "preferences": {"darkMode": "LIGHT", "reminderHour": 18, "reminderMinute": 25, "backupDays": 7, "keepBackups": 17},
+            "preferences": {"darkMode": "LIGHT", "reminderHour": 18, "reminderMinute": 25, "backupDays": 7, "keepBackups": 2},
             "departments": [{"id": "compat-dept", "name": "Compatibility department"}],
             "appointments": [{"id": "compat-visit", "date": today, "time": "09:00", "memo": "Synthetic appointment"}],
             "contacts": [{"id": "compat-contact", "name": "Compatibility contact", "phone": "01000000000", "allowCall": False, "allowSms": False}]}
@@ -246,18 +246,24 @@ def main():
         manual = json.loads((args.output / "manual-export.json").read_text())
         assert {k:v for k,v in exported.items() if k != "exportedAt"} == {k:v for k,v in manual.items() if k != "exportedAt"}
         check("saf-manual-export")
-        # Act only on this run's picker-created directory. Fill it beyond the
-        # fixture's configured retention and include similar user filenames.
+        # A matching filename alone never establishes ownership. Editing a managed
+        # document in place should also preserve the user's replacement bytes.
         keep = exported["preferences"]["keepBackups"]
-        foreign = ["personal.json", "perilog-auto-not-a-timestamp.json", "perilog-auto-123.json.bak"]
-        for name in foreign + [f"perilog-auto-{1000000000000+i}.json" for i in range(keep + 1)]:
+        replaced, = after_files.keys() - before_files.keys()
+        foreign = ["personal.json", "perilog-auto-not-a-timestamp.json", "perilog-auto-123.json.bak",
+                   "perilog-auto-1000000000000.json", replaced]
+        for name in foreign:
             device.adb("push", str(sample), remote_folder + "/" + name)
-        device.settings(); device.tap("자동 백업", scroll=True); device.tap("지금 백업", scroll=True)
-        device.wait_text("백업을 완료했어요")
-        remaining = device.adb("shell", "ls", "-1", remote_folder).splitlines()
-        managed = sorted(n for n in remaining if re.fullmatch(r"perilog-auto-\d+\.json", n))
-        assert len(managed) == keep and after_files.keys() <= set(managed)
-        assert managed == sorted(set(managed) | {f"perilog-auto-{1000000000000+i}.json" for i in range(keep+1)})[-keep:]
+        device.settings(); device.tap("자동 백업", scroll=True)
+        generated = []
+        for _ in range(keep + 1):
+            previous = set(device.adb("shell", "ls", "-1", remote_folder).splitlines())
+            device.tap("지금 백업", scroll=True)
+            device.wait_text("백업을 완료했어요")
+            remaining = device.adb("shell", "ls", "-1", remote_folder).splitlines()
+            created_name, = set(remaining) - previous
+            generated.append(created_name)
+        assert set(generated[:-keep]).isdisjoint(remaining) and set(generated[-keep:]) <= set(remaining)
         for name in foreign:
             assert device.adb("exec-out","cat",remote_folder+"/"+name,binary=True) == sample.read_bytes()
         check("retention-keeps-newest-and-personal-files")
@@ -265,7 +271,7 @@ def main():
         device.adb("shell", "mv", remote_folder, moved)
         try:
             device.tap("지금 백업", scroll=True)
-            device.wait_text("백업 실패: 백업 폴더에 접근할 수 없습니다. 다시 선택해 주세요.")
+            device.wait_text("백업 실패: 백업 폴더의 접근 권한과 저장 공간을 확인해 주세요.")
             assert set(device.adb("shell", "ls", "-1", moved).splitlines()) == set(remaining)
         finally:
             device.adb("shell", "mv", moved, remote_folder)
@@ -282,7 +288,7 @@ def main():
                                 package + ".test/com.poyal.perilog.PerilogTestRunner")
             assert "INSTRUMENTATION_RESULT: folderGrant=released" in output and "INSTRUMENTATION_CODE: -1" in output, output
             device.settings(); device.tap("자동 백업", scroll=True); device.tap("지금 백업", scroll=True)
-            device.wait_text("백업 실패: 백업 폴더에 접근할 수 없습니다. 다시 선택해 주세요.")
+            device.wait_text("백업 실패: 백업 폴더의 접근 권한과 저장 공간을 확인해 주세요.")
             assert set(device.adb("shell", "ls", "-1", remote_folder).splitlines()) == set(retried)
             check("persisted-grant-revoked-and-write-refused")
             device.tap("백업 폴더 변경", scroll=True)

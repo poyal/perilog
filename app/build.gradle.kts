@@ -2,7 +2,6 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
@@ -16,8 +15,8 @@ android {
         applicationId = "com.poyal.perilog"
         minSdk = 30
         targetSdk = 36
-        versionCode = 20
-        versionName = "1.0.19"
+        versionCode = 21
+        versionName = "1.0.20"
         testInstrumentationRunner = "com.poyal.perilog.PerilogTestRunner"
     }
     signingConfigs {
@@ -44,22 +43,30 @@ android {
         }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
-    sourceSets.getByName("androidTest").java.srcDir("src/sharedTest/java")
-    sourceSets.findByName("benchmark")?.java?.srcDir("src/sharedTest/java")
+    sourceSets.getByName("androidTest").kotlin.srcDir("src/sharedTest/java")
+    sourceSets.findByName("benchmark")?.kotlin?.srcDir("src/sharedTest/java")
     if (providers.gradleProperty("captureScreenshots").isPresent) {
-        sourceSets.getByName("androidTest").java.srcDir("../docs/capture")
+        sourceSets.getByName("androidTest").kotlin.srcDir("../docs/capture")
     }
     if (providers.gradleProperty("updateFixture").isPresent) {
         sourceSets.getByName("androidTest").assets.srcDir("../.tools/update-fixture")
-        sourceSets.getByName("androidTest").java.srcDir("src/updateTest/java")
+        sourceSets.getByName("androidTest").kotlin.srcDir("src/updateTest/java")
     }
     testOptions { unitTests.isIncludeAndroidResources = true }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 dependencies {
+    constraints {
+        add("ksp", "com.google.guava:guava:33.8.0-jre")
+        testImplementation("com.google.guava:guava:33.8.0-jre")
+        testImplementation("org.bouncycastle:bcprov-jdk18on:1.87")
+        androidTestImplementation("com.google.guava:guava:33.8.0-android")
+        androidTestImplementation("com.google.protobuf:protobuf-javalite:3.25.9")
+        androidTestImplementation("org.jsoup:jsoup:1.24.1")
+    }
     implementation(platform("androidx.compose:compose-bom:2025.12.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")

@@ -177,14 +177,15 @@ class CalendarSyncTest {
         var duringCreate: (suspend () -> Unit)? = null
         override suspend fun targets() = emptyList<CalendarTarget>()
         override suspend fun verify(connection: CalendarConnection) {if(!access) throw CalendarAccessException("권한 없음")}
-        override suspend fun find(connection: CalendarConnection, link: CalendarLink) = events.entries.singleOrNull {it.value.appointmentId == link.appointmentId}?.key
+        override suspend fun find(connection: CalendarConnection, link: CalendarLink) =
+            events.entries.singleOrNull {it.value.appointmentId == link.appointmentId}?.let { CalendarEventRef(it.key) }
         override suspend fun create(connection: CalendarConnection, link: CalendarLink, payload: CalendarPayload): String {
             events[link.createKey] = payload; created++
             duringCreate?.also {duringCreate = null}?.invoke()
             if(failAfterCreate) {failAfterCreate = false; throw CalendarRetryException("응답 유실")}
             return link.createKey
         }
-        override suspend fun update(connection: CalendarConnection, link: CalendarLink, payload: CalendarPayload) {events[link.remoteId!!] = payload}
-        override suspend fun delete(connection: CalendarConnection, link: CalendarLink) {events.remove(link.remoteId)}
+        override suspend fun update(connection: CalendarConnection, link: CalendarLink, event: CalendarEventRef, payload: CalendarPayload) {events[event.id] = payload}
+        override suspend fun delete(connection: CalendarConnection, link: CalendarLink, event: CalendarEventRef) {events.remove(event.id)}
     }
 }

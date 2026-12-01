@@ -8,9 +8,23 @@ private val zeroSupply = SupplyAmount()
 
 data class UsageEvidence(val days: Int, val totalDays: Int, val rates: Map<String, SupplyAmount>)
 
+private fun historyDays(from: String, to: String): Int {
+    val days = ChronoUnit.DAYS.between(LocalDate.parse(from), LocalDate.parse(to)) + 1
+    require(days in 1L..3650L) { "참고 기간은 1~3,650일로 선택해 주세요." }
+    return days.toInt()
+}
+
+private fun visitDays(basis: LocalDate, visit: LocalDate, next: LocalDate): Int {
+    require(visit >= basis) { "방문일은 계산 기준일(${basis}) 이후로 선택해 주세요." }
+    val days = ChronoUnit.DAYS.between(visit, next)
+    require(days in 1L..3650L && ChronoUnit.DAYS.between(basis, next) <= 3650L) {
+        "방문 사이 기간은 1~3,650일로 선택해 주세요."
+    }
+    return days.toInt()
+}
+
 fun usageEvidence(s: Snapshot, from: String, to: String): UsageEvidence {
-    val totalDays = (ChronoUnit.DAYS.between(LocalDate.parse(from), LocalDate.parse(to)) + 1).toInt()
-    require(totalDays in 1..3650) { "참고 기간은 1~3,650일로 선택해 주세요." }
+    val totalDays = historyDays(from, to)
     val usages = s.usages.filter { !it.cancelled && it.date in from..to }
     val days = usages.map { it.date }.distinct().size
     val totals = usages.flatMap { it.items }.groupBy { it.productId }.mapValues { (_, items) -> items.sumOf { it.quantity.toLong() } }
@@ -62,10 +76,8 @@ fun calculateReplenishment(s: Snapshot, input: ReplenishmentInput, asOf: String,
     val basisDate = LocalDate.parse(frozenBasis?.asOf ?: asOf)
     val visit = LocalDate.parse(input.visitDate)
     val next = LocalDate.parse(input.nextVisitDate)
-    val days = ChronoUnit.DAYS.between(visit, next).toInt()
-    require(!visit.isBefore(basisDate)) { "방문일은 계산 기준일(${basisDate}) 이후로 선택해 주세요." }
-    require(days in 1..3650 && ChronoUnit.DAYS.between(basisDate, next) <= 3650) { "방문 사이 기간은 1~3,650일로 선택해 주세요." }
-    require(input.historyTo < basisDate.toString()) { "참고 기간은 계산 기준일 전날까지 선택해 주세요." }
+    val days = visitDays(basisDate, visit, next)
+    require(LocalDate.parse(input.historyTo) < basisDate) { "참고 기간은 계산 기준일 전날까지 선택해 주세요." }
     require(input.bufferDays in 0..365) { "여유분은 0~365일로 입력해 주세요." }
     require(input.calculationVersion in 1..2) { "지원하지 않는 요청 계산 방식입니다." }
     require(input.calculationVersion == 2 || input.extraQuantities.isEmpty())
@@ -80,7 +92,7 @@ fun calculateReplenishment(s: Snapshot, input: ReplenishmentInput, asOf: String,
     }
     (input.stockOverrides.entries + input.requestOverrides.entries + input.extraQuantities.entries).forEach { (id, q) -> require(id in ids && q in 0..1000000) { "직접 입력한 수량은 0~1,000,000EA로 입력해 주세요." } }
     val evidence = if(frozenBasis?.historyDays!=null && frozenBasis.historyFrom==input.historyFrom && frozenBasis.historyTo==input.historyTo)
-        UsageEvidence(frozenBasis.historyDays,(ChronoUnit.DAYS.between(LocalDate.parse(input.historyFrom),LocalDate.parse(input.historyTo))+1).toInt(),frozenBasis.historyRates)
+        UsageEvidence(frozenBasis.historyDays,historyDays(input.historyFrom, input.historyTo),frozenBasis.historyRates)
         else usageEvidence(s, input.historyFrom, input.historyTo)
     val basis = (frozenBasis ?: supplyBasis(s, basisDate.toString()))
         .copy(historyFrom=input.historyFrom,historyTo=input.historyTo,historyDays=evidence.days,historyRates=evidence.rates)
@@ -128,16 +140,15 @@ fun ReplenishmentPlan.shareText(): String = buildString {
 
 fun validateReplenishment(s: Snapshot) {
     val products = s.products.map { it.id }.toSet()
-    val ids = s.replenishmentPlans.map { it.id }
-    require(ids.all { it.isNotBlank() } && ids.distinct().size == ids.size)
+    val ids = s.replenishmentPlans.mapTo(mutableSetOf()) { it.id }
+    require(ids.all { it.isNotBlank() } && ids.size == s.replenishmentPlans.size)
     s.replenishmentPlans.forEach { p ->
         val c = p.calculation
         val basisDate = LocalDate.parse(c.basis.asOf)
-        require(LocalDate.parse(p.input.visitDate) >= basisDate)
-        require(c.days in 1..3650 && c.days.toLong() == ChronoUnit.DAYS.between(LocalDate.parse(p.input.visitDate), LocalDate.parse(p.input.nextVisitDate)))
+        require(c.days == visitDays(basisDate, LocalDate.parse(p.input.visitDate), LocalDate.parse(p.input.nextVisitDate)))
         require(c.historyDays in 0..c.historyTotalDays && c.historyTotalDays in 1..3650)
-        require(p.input.historyTo < c.basis.asOf)
-        require(ChronoUnit.DAYS.between(LocalDate.parse(p.input.historyFrom), LocalDate.parse(p.input.historyTo))+1 == c.historyTotalDays.toLong())
+        require(LocalDate.parse(p.input.historyTo) < basisDate)
+        require(historyDays(p.input.historyFrom, p.input.historyTo) == c.historyTotalDays)
         require(p.input.bufferDays in 0..365)
         require(p.input.calculationVersion in 1..2)
         require(p.input.calculationVersion == 2 || p.input.extraQuantities.isEmpty())
@@ -145,7 +156,8 @@ fun validateReplenishment(s: Snapshot) {
         require(p.input.changes.map { it.id }.distinct().size == p.input.changes.size && p.input.changes.map { it.from }.distinct().size == p.input.changes.size)
         p.input.changes.forEach { require(it.id.isNotBlank() && LocalDate.parse(it.from) in basisDate..LocalDate.parse(p.input.nextVisitDate).minusDays(1)); validatePattern(it.pattern, products) }
         (p.input.stockOverrides.entries + p.input.requestOverrides.entries + p.input.extraQuantities.entries).forEach { (id, q) -> require(id in products && q in 0..1000000) }
-        require(c.lines.map { it.productId }.distinct().size == c.lines.size)
+        val lineIds = c.lines.mapTo(mutableSetOf()) { it.productId }
+        require(lineIds.size == c.lines.size)
         c.lines.forEach {
             require(it.productId in products && it.name.isNotBlank() && it.requested in 0..1000000 && it.suggested in 0..1000000)
             listOfNotNull(it.visitStock, it.beforeShortage, it.demand, it.buffer).forEach { amount -> require(amount.numerator >= 0 && amount.denominator > 0) }
@@ -156,7 +168,7 @@ fun validateReplenishment(s: Snapshot) {
                 require(it.suggested==expected) { "여유분과 계산한 요청량이 일치하지 않습니다." }
             }
         }
-        require(p.input.extraQuantities.keys.all { id -> c.lines.any {it.productId==id} })
+        require(lineIds.containsAll(p.input.extraQuantities.keys))
         c.basis.stocks.forEach { (id, _) -> require(id in products) }
         c.basis.usedToday.forEach { (id, q) -> require(id in products && q >= 0) }
         c.basis.historyDays?.let { days ->

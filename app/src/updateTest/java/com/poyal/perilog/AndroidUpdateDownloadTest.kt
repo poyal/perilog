@@ -82,12 +82,21 @@ class AndroidUpdateDownloadTest {
             SystemClock.sleep(300)
             run {
                 assertTrue(app.packageManager.canRequestPackageInstalls())
-                app.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                SystemClock.sleep(1800)
-                val active = instrumentation.uiAutomation.rootInActiveWindow
-                assertNotNull("Android installer should open", active)
-                assertTrue("Unexpected installation window: ${active?.packageName}", active?.packageName.toString().contains("packageinstaller") || active?.packageName.toString().contains("permissioncontroller"))
+                val install = systemInstallerIntent(app, uri)
+                val component = requireNotNull(install.component)
+                assertEquals(android.content.pm.PackageManager.PERMISSION_GRANTED,
+                    app.packageManager.checkPermission(android.Manifest.permission.INSTALL_PACKAGES, component.packageName))
+                assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, install.flags)
+                app.startActivity(install.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                val deadline = SystemClock.elapsedRealtime() + 15000
+                var activePackage: String?
+                do {
+                    activePackage = instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()
+                    if (activePackage == component.packageName || activePackage?.contains("permissioncontroller") == true) break
+                    SystemClock.sleep(200)
+                } while (SystemClock.elapsedRealtime() < deadline)
+                assertTrue("Unexpected installation window: $activePackage",
+                    activePackage == component.packageName || activePackage?.contains("permissioncontroller") == true)
                 val folder = java.io.File(app.filesDir, "e2e-artifacts").apply { mkdirs() }
                 instrumentation.uiAutomation.takeScreenshot().let { bitmap ->
                     java.io.File(folder, "android-installer.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }

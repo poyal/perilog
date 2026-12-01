@@ -13,6 +13,19 @@ class ReplenishmentTest {
     private fun fixture()=Snapshot(products=listOf(p,q),usages=listOf(usage("a","2026-10-01",2),usage("b","2026-10-02",4)),counts=listOf(StockCount(productId=p.id,date=date,quantity=50,createdAt=100)))
     private fun input()=ReplenishmentInput(visitDate="2026-10-10",nextVisitDate="2026-10-24",historyFrom="2026-09-05",historyTo="2026-10-02")
     private fun line(s:Snapshot=fixture(),i:ReplenishmentInput=input())=calculateReplenishment(s,i,date).lines.first { it.productId==p.id }
+    @Test fun historyRangeIsCheckedBeforeNarrowingToAnInteger() {
+        val start = java.time.LocalDate.parse(date)
+        assertEquals(3650, usageEvidence(fixture(), date, start.plusDays(3649).toString()).totalDays)
+        for (span in listOf(3650L, 1L shl 32)) {
+            assertThrows(IllegalArgumentException::class.java) { usageEvidence(fixture(), date, start.plusDays(span).toString()) }
+        }
+    }
+    @Test fun restoredPlanMustFitTheSameProjectionHorizonAsANewPlan() {
+        val s = fixture()
+        val calculation = calculateReplenishment(s, input(), date)
+        val plan = ReplenishmentPlan(input = input().copy(visitDate = "2046-10-10", nextVisitDate = "2046-10-24"), calculation = calculation)
+        assertThrows(IllegalArgumentException::class.java) { validate(s.copy(replenishmentPlans = listOf(plan))) }
+    }
     @Test fun historyUsesConfirmedDaysAndActualItemsNotCurrentTemplates() {
         val s=fixture().copy(usages=fixture().usages+usage("cancel","2026-10-01",100,true)+usage("extra","2026-10-01",2),
             templates=listOf(UsageTemplate(name="바뀐 구성",items=listOf(Item(p.id,p.name,99)))))

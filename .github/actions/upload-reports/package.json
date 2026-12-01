@@ -1,0 +1,13 @@
+{
+  "name": "perilog-diagnostic-reports",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@actions/artifact": "6.3.1"
+  },
+  "overrides": {
+    "archiver-utils": {
+      "glob": "15.0.0"
+    }
+  }
+}

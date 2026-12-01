@@ -38,7 +38,7 @@
 
 ### 빌드 명령
 
-JDK 17, Android SDK 36, Build Tools 36, Gradle Wrapper 8.13을 사용합니다. Android Studio에서 이 폴더를 열거나 아래 명령을 실행합니다. SDK 위치는 `local.properties` 또는 `ANDROID_HOME`으로 설정합니다.
+JDK 17, Android SDK 36, Build Tools 36, Gradle Wrapper 9.9.3, Android Gradle Plugin 9.5.3을 사용합니다. Android Studio에서 이 폴더를 열거나 아래 명령을 실행합니다. SDK 위치는 `local.properties` 또는 `ANDROID_HOME`으로 설정합니다.
 
 ```sh
 ./scripts/build.sh :app:testDebugUnitTest :app:lintDebug :app:assembleDebug

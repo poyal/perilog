@@ -2,6 +2,7 @@ package com.poyal.perilog.update
 
 import android.app.DownloadManager
 import android.content.Context
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -107,3 +108,16 @@ fun openExternal(context: Context, url: String): Boolean = try {
     context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
     true
 } catch (_: android.content.ActivityNotFoundException) { false }
+
+/** Grant the verified APK only to a preinstalled handler with the OS installation permission. */
+@Suppress("DEPRECATION")
+fun systemInstallerIntent(context: Context, uri: Uri): Intent {
+    val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+    val pm = context.packageManager
+    val handlers = pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY or PackageManager.MATCH_SYSTEM_ONLY)
+    val installer = handlers.mapNotNull { it.activityInfo }.firstOrNull {
+        it.exported && pm.checkPermission(android.Manifest.permission.INSTALL_PACKAGES, it.packageName) == PackageManager.PERMISSION_GRANTED
+    } ?: throw android.content.ActivityNotFoundException("시스템 설치 프로그램을 찾을 수 없어요.")
+    return intent.setComponent(ComponentName(installer.packageName, installer.name))
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+}

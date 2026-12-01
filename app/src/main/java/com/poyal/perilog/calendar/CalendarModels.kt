@@ -74,14 +74,16 @@ fun Appointment.calendarPayload(connection: CalendarConnection): CalendarPayload
         description, instant(at()), instant(endsAt()) + 30 * 60 * 1000L, zone.id)
 }
 
+data class CalendarEventRef(val id: String, val etag: String? = null)
+
 interface CalendarGateway {
     suspend fun targets(): List<CalendarTarget>
     suspend fun verify(connection: CalendarConnection)
     /** Returns only events positively identified as belonging to this appointment. */
-    suspend fun find(connection: CalendarConnection, link: CalendarLink): String?
+    suspend fun find(connection: CalendarConnection, link: CalendarLink): CalendarEventRef?
     suspend fun create(connection: CalendarConnection, link: CalendarLink, payload: CalendarPayload): String
-    suspend fun update(connection: CalendarConnection, link: CalendarLink, payload: CalendarPayload)
-    suspend fun delete(connection: CalendarConnection, link: CalendarLink)
+    suspend fun update(connection: CalendarConnection, link: CalendarLink, event: CalendarEventRef, payload: CalendarPayload)
+    suspend fun delete(connection: CalendarConnection, link: CalendarLink, event: CalendarEventRef)
 }
 
 class CalendarAccessException(message: String): Exception(message)

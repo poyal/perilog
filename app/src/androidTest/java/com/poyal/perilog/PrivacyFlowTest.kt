@@ -124,6 +124,18 @@ class PrivacyFlowTest {
     @After fun cleanup() {
         preferences(false, false)
     }
+    @Test fun enablingLockWhileActivityIsStoppedRequiresAuthenticationOnReturn() {
+        val scenario = ui.activityRule.scenario
+        val application = app
+        scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        runBlocking {
+            val previous = application.repository.snapshot().preferences
+            application.repository.preferences(previous.copy(lock = true))
+        }
+        scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        waitFor { ui.onAllNodes(hasText("기록 열기") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("설정").assertDoesNotExist()
+    }
     @Test fun allFourCombinationsControlScreenshotsRecordingsAndDialogProtection() {
         for (lock in listOf(false, true)) for (protection in listOf(false, true)) {
             preferences(lock, protection)

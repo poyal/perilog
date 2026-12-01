@@ -19,9 +19,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.datastore.preferences.core.edit
 import androidx.documentfile.provider.DocumentFile
-import androidx.work.WorkManager
 import com.poyal.perilog.BuildConfig
 import com.poyal.perilog.backup.*
 import com.poyal.perilog.data.*
@@ -200,7 +198,7 @@ private fun backupTime(at:Long)=Instant.ofEpochMilli(at).atZone(ZoneId.systemDef
         catch (e: Exception) {
             if(e is kotlinx.coroutines.CancellationException) throw e
             pendingUri = null
-            vm.message.emit("백업 파일을 다시 선택해 주세요. ${e.message.orEmpty()}")
+            vm.message.emit("백업 파일을 읽을 수 없어요. 파일 권한과 형식을 확인하고 50MB 이하의 페리로그 백업을 다시 선택해 주세요.")
         }
     }
     var reset by rememberSaveable{mutableStateOf(false)}
@@ -210,11 +208,20 @@ private fun backupTime(at:Long)=Instant.ofEpochMilli(at).atZone(ZoneId.systemDef
     val device by context.deviceStore.data.collectAsState(initial=androidx.datastore.preferences.core.emptyPreferences())
     val folder=device[DeviceKeys.folder]
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->if(uri!=null)vm.act("파일로 내보냈어요"){vm.app.backup.export(uri)}}
-    val exportProtected=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->if(uri!=null)exportProtectionPath?.let{path->vm.act("보호 백업을 내보냈어요"){withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri,"wt")!!.use{it.write(File(path).readBytes())}}}}}
+    val exportProtected=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) exportProtectionPath?.let { path ->
+            vm.act("보호 백업을 내보냈어요") { vm.app.backup.exportProtection(uri, File(path)) }
+        }
+    }
     val import=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)pendingUri=uri.toString()}
     LaunchedEffect(section,folder,device[DeviceKeys.lastBackup],restoring) {
         withContext(Dispatchers.IO) {
-            if(section=="transfer")files=runCatching {folder?.let{DocumentFile.fromTreeUri(context,Uri.parse(it))?.listFiles()?.filter{f->f.name?.startsWith("perilog-auto-")==true}?.sortedByDescending{it.name}?.map{(it.name ?: "백업") to it.uri}}}.getOrNull() ?: emptyList()
+            if(section=="transfer")files=runCatching { folder?.let {
+                DocumentFile.fromTreeUri(context,Uri.parse(it))?.listFiles()?.mapNotNull { file ->
+                    val name = file.name ?: return@mapNotNull null
+                    automaticBackupTime(name)?.takeIf { file.isFile }?.let { time -> time to (name to file.uri) }
+                }?.sortedByDescending { it.first }?.map { it.second }
+            } }.getOrNull() ?: emptyList()
             if(section=="protection")protection=File(context.filesDir,"protection").listFiles()?.filter{it.extension=="json"}?.sortedByDescending{it.name} ?: emptyList()
         }
     }
@@ -253,7 +260,7 @@ private fun backupTime(at:Long)=Instant.ofEpochMilli(at).atZone(ZoneId.systemDef
         vm.act("데이터를 복원했어요"){vm.app.backup.restore(incoming);Reminders.schedule(context,incoming.preferences);pendingUri=null;back()}
     }}
     if(reset)Confirm("모든 앱 데이터를 초기화할까요?","현재 데이터는 보호 백업으로 남깁니다. 기록·재고·설정을 초기화하고 자동 백업 폴더 연결을 해제합니다. 외부 파일은 삭제하지 않아요.",{reset=false}){
-        vm.act("초기화했어요"){vm.app.backup.protect();vm.repository.restore(Snapshot());context.deviceStore.edit{val requested=it[DeviceKeys.notificationRequested];it.clear();requested?.let{value->it[DeviceKeys.notificationRequested]=value}};WorkManager.getInstance(context).cancelUniqueWork("perilog-backup");Reminders.schedule(context,Preferences());reset=false;back()}
+        vm.act("초기화했어요"){vm.app.backup.reset();reset=false;back()}
     }
 }
 

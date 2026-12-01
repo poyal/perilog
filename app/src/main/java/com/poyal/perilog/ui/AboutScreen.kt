@@ -72,8 +72,7 @@ import java.time.format.DateTimeFormatter
                 updates.installationMessage(installationId, "페리로그의 ‘이 출처의 앱 설치 허용’을 켜 주세요. 다운로드한 파일은 유지돼요.")
                 permission.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri()))
             } else {
-                installer.launch(Intent(Intent.ACTION_VIEW).setDataAndType(prepared.uri.toUri(), "application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                installer.launch(systemInstallerIntent(context, prepared.uri.toUri()))
             }
         } catch (_: Exception) { updates.installationMessage(installationId, "설치 화면을 열지 못했어요. 다운로드 폴더에서 APK를 직접 열어 주세요.") }
     } }

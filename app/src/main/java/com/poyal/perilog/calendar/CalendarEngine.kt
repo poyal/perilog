@@ -28,13 +28,13 @@ class CalendarEngine(private val store: CalendarStore, private val gateway: (Cal
                 if (job.payload == null) {
                     if(found == null && link.attempted && link.remoteId == null && c.provider == CalendarConnection.DEVICE)
                         throw CalendarConflictException("이전 전송의 완료 여부가 불확실해요. 캘린더에서 남은 일정을 확인해 주세요.")
-                    if(found != null) api.delete(c, link.copy(remoteId = found))
+                    if(found != null) api.delete(c, link, found)
                     finish(c, job, null, true)
                 } else {
                     val payload = codec.decodeFromString<CalendarPayload>(job.payload)
-                    var remote = found
-                    if(remote != null) {
-                        try { api.update(c, link.copy(remoteId = remote), payload) }
+                    var remote = found?.id
+                    if(found != null) {
+                        try { api.update(c, link, found, payload) }
                         catch (_: CalendarMissingException) { remote = null }
                     }
                     if(remote == null) {

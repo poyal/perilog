@@ -1,6 +1,5 @@
 package com.poyal.perilog
 
-import android.net.Uri
 import android.os.Bundle
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -149,17 +148,16 @@ class LongHistoryFlowTest {
                 val expected = app.repository.snapshot().copy(exportedAt = 0)
                 assertEquals(records.map { it.id }.toSet(), expected.treatments.map { it.id }.toSet())
                 assertEquals(records.size, expected.usages.size)
-                val uri = Uri.fromFile(file)
-                app.backup.export(uri)
+                app.backup.export(file)
                 assertTrue(file.length() > 0)
                 val other = expected.copy(products = expected.products.map { it.copy(memo = "복원 전 원본") })
                 app.repository.restore(other)
-                val restore = app.backup.restoreMeasured(app.backup.read(uri))
+                val restore = app.backup.restoreMeasured(app.backup.read(file))
                 val restored = app.repository.snapshot().copy(exportedAt = 0)
                 assertEquals(expected, restored)
                 assertEquals(100, inventory(restored).products.getValue("fluid").balance)
                 assertEquals(generator.firstBalance(), inventory(restored, first.toString()).products.getValue("fluid").balance)
-                val original = app.backup.read(Uri.fromFile(restore.protection))
+                val original = app.backup.read(restore.protection)
                 assertEquals(other, original.copy(exportedAt = 0))
                 val undo = app.backup.restoreMeasured(original)
                 assertEquals(other, app.repository.snapshot().copy(exportedAt = 0))

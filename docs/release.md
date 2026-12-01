@@ -43,7 +43,7 @@ Actions concurrency는 그 워크플로의 작업끼리만 제어한다. 로컬 
 
 ## 3. 도구와 서명 준비
 
-현재 기준은 JDK 17, Gradle Wrapper 8.13, Android SDK/Build Tools 36, 최소 Android API 30이다. 실제 Gradle 설정과 도구 버전을 확인해 기록한다. 데스크톱 OS마다 APK를 따로 만들 필요는 없으며 Android 실행 환경에서 검사한다.
+현재 기준은 JDK 17, Gradle Wrapper 9.9.3, Android Gradle Plugin 9.5.3, Android SDK/Build Tools 36, 최소 Android API 30이다. 실제 Gradle 설정과 도구 버전을 확인해 기록한다. 데스크톱 OS마다 APK를 따로 만들 필요는 없으며 Android 실행 환경에서 검사한다.
 
 `scripts/build.sh`는 `.tools/jdk`, `.tools/android-sdk`, `.tools/gradle-home`이 있으면 우선 사용한다. 새 컴퓨터에서는 JDK·SDK 위치를 `JAVA_HOME`, `ANDROID_HOME` 또는 `local.properties`에 맞춘다. 준비된 도구가 없는 worktree에서는 다른 작업 폴더의 산출물을 실수로 쓰지 않도록 경로를 명시한다.
 

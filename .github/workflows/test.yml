@@ -21,24 +21,35 @@ jobs:
       ANDROID_EMULATOR_HOME: /tmp/perilog-android
       ANDROID_AVD_HOME: /tmp/perilog-android/avd
     steps:
-      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+      - name: Check out the requested diagnostic commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init --quiet
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install the locked diagnostic report client
+        id: report-client
+        working-directory: .github/actions/upload-reports
+        run: npm ci --ignore-scripts --omit=dev --no-audit
+      - name: Select the runner's JDK 17 and Android SDK
+        run: |
+          test -x "$JAVA_HOME_17_X64/bin/java"
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
       - name: Enable emulator acceleration
         run: sudo chmod 666 /dev/kvm
-      - name: Set up Android SDK tools
-        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
-        with:
-          packages: 'platform-tools emulator'
-          log-accepted-android-sdk-licenses: false
       - name: Install Android platform and emulator image
         timeout-minutes: 8
         run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "system-images;android-35;google_apis;x86_64"
+          sdkmanager --licenses < <(yes) > /dev/null
+          sdkmanager platform-tools emulator "platforms;android-36" "build-tools;36.0.0" "system-images;android-35;google_apis;x86_64"
       - name: Create Android emulator
         timeout-minutes: 2
         run: |
@@ -49,13 +60,14 @@ jobs:
       - name: Boot Android emulator
         timeout-minutes: 4
         run: |
-          "$ANDROID_HOME/emulator/emulator" -avd perilog-e2e -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/perilog-emulator.log 2>&1 &
+          mkdir -p .tools
+          "$ANDROID_HOME/emulator/emulator" -avd perilog-e2e -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > .tools/emulator.log 2>&1 &
           perilog_emulator_pid=$!
           perilog_boot_deadline=$((SECONDS + 180))
           while (( SECONDS < perilog_boot_deadline )); do
             if ! kill -0 "$perilog_emulator_pid" 2>/dev/null; then
               echo '::error::Android emulator exited before boot completed.'
-              tail -n 80 /tmp/perilog-emulator.log
+              tail -n 80 .tools/emulator.log
               exit 1
             fi
             if timeout 5 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -qx 1; then
@@ -70,14 +82,14 @@ jobs:
             sleep 2
           done
           echo '::error::Android emulator did not boot within 180 seconds.'
-          tail -n 80 /tmp/perilog-emulator.log
+          tail -n 80 .tools/emulator.log
           exit 1
       - name: Show emulator startup failure
         if: failure()
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          log = Path('/tmp/perilog-emulator.log')
+          log = Path('.tools/emulator.log')
           if log.exists():
               message = '\n'.join(log.read_text(errors='replace').splitlines()[-30:])
               message = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
@@ -93,14 +105,5 @@ jobs:
         timeout-minutes: 5
         run: ./scripts/test-process-restore.py
       - name: Upload test reports and failure captures
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: perilog-test-results
-          include-hidden-files: true
-          retention-days: 14
-          path: |
-            .tools/e2e-results/
-            app/build/reports/tests/
-            app/build/reports/lint-results-debug.html
-            /tmp/perilog-emulator.log
+        if: always() && steps.report-client.outcome == 'success'
+        uses: ./.github/actions/upload-reports

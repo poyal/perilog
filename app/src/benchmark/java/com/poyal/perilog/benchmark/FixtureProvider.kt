@@ -25,7 +25,6 @@ class FixtureProvider : ContentProvider() {
         val days = requireNotNull(arg).toInt()
         require(days in 0..4000)
         val file = File(app.cacheDir, "benchmark-backup.json")
-        val uri = Uri.fromFile(file)
         var elapsedNs = 0L
         val end = extras?.getString("seedDate")?.let(LocalDate::parse) ?: LocalDate.now()
         val dataset = ArchiveFixture(days, end, extras?.getString("fixture") == "mixed")
@@ -97,20 +96,20 @@ class FixtureProvider : ContentProvider() {
                 val expected = repo.snapshot().copy(exportedAt = 0)
                 if (method == "export") {
                     val start = SystemClock.elapsedRealtimeNanos()
-                    app.backup.export(uri)
+                    app.backup.export(file)
                     elapsedNs = SystemClock.elapsedRealtimeNanos() - start
-                    check(app.backup.read(uri).copy(exportedAt = 0) == expected)
+                    check(app.backup.read(file).copy(exportedAt = 0) == expected)
                     details.putLong("jsonBytes", file.length())
                 } else {
                     // Export B, then restore it over the complete A. Keep all measured phases inside the real restore path.
                     val other = if (expected.products.isEmpty()) expected.copy(products = listOf(dataset.fluid))
                         else expected.copy(products = expected.products.map { it.copy(memo = "복원 후보 B") })
                     repo.restore(other)
-                    app.backup.export(uri)
+                    app.backup.export(file)
                     repo.restore(expected)
                     val protectionFiles = File(app.filesDir, "protection")
                     val start = SystemClock.elapsedRealtimeNanos()
-                    val incoming = app.backup.read(uri)
+                    val incoming = app.backup.read(file)
                     val parsed = SystemClock.elapsedRealtimeNanos()
                     val outcome = app.backup.restoreMeasured(incoming)
                     elapsedNs = SystemClock.elapsedRealtimeNanos() - start
@@ -118,7 +117,7 @@ class FixtureProvider : ContentProvider() {
                     details.putLong("protectNs", outcome.protectionNs)
                     details.putLong("replaceNs", outcome.replaceNs)
                     check(repo.snapshot().copy(exportedAt = 0) == other)
-                    val original = app.backup.read(Uri.fromFile(outcome.protection))
+                    val original = app.backup.read(outcome.protection)
                     check(original.copy(exportedAt = 0) == expected)
                     val undo = app.backup.restoreMeasured(original)
                     check(repo.snapshot().copy(exportedAt = 0) == expected)

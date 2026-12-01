@@ -49,7 +49,7 @@ fun validAppointmentTime(time: String): Boolean = time.matches(Regex("[0-9]{2}:[
 
 fun Appointment.validTimes(): Boolean =
     selectedCareItems().all { it.time == null || validAppointmentTime(it.time) } &&
-    departmentTimes.keys.all{key->departments.any{it.id==key}} &&
+    (departmentTimes.isEmpty() || departments.mapTo(mutableSetOf()) { it.id }.containsAll(departmentTimes.keys)) &&
         (if(departments.isEmpty())validAppointmentTime(time) else departments.all{validAppointmentTime(departmentTime(it))})
 
 fun validateAppointments(s: Snapshot) {

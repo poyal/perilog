@@ -1,0 +1,5 @@
+name: Upload Perilog diagnostic reports
+description: Upload Android verification results using the GitHub Actions artifact service
+runs:
+  using: node24
+  main: index.mjs

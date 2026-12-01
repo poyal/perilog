@@ -88,6 +88,15 @@ class AppFlowTest {
     private fun field(label:String)=compose.onNode(hasSetTextAction() and (hasText(label) or hasContentDescription(label)))
     private fun input(label:String,value:String) {show(field(label)).performTextReplacement(value)}
     private fun back() {deviceBack()}
+    private fun visitTreatmentGuideAndReturn() {
+        compose.onNodeWithContentDescription("이 화면 사용 안내").performClick()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.waitForIdleSync()
+        node("전체 사용 안내").assertExists()
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        instrumentation.waitForIdleSync()
+        node("전체 사용 안내").assertDoesNotExist()
+    }
     private fun deviceBack() {compose.runOnIdle{compose.activity.onBackPressedDispatcher.onBackPressed()};compose.waitForIdle()}
     private fun hideKeyboard() {compose.runOnIdle{(compose.activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(compose.activity.window.decorView.windowToken,0)};compose.waitForIdle()}
     private fun showKeyboard(label:String,phase:String) {
@@ -976,7 +985,7 @@ class AppFlowTest {
     }
     @Test fun invalidTreatmentInputSurvivesHelpAndCanBeDiscarded() {
         click("오늘 기록 시작");input("수축기 혈압","1.5");node("기록 저장").assertIsNotEnabled()
-        hideKeyboard();compose.onNodeWithContentDescription("이 화면 사용 안내").performClick();back()
+        hideKeyboard();visitTreatmentGuideAndReturn()
         field("수축기 혈압").assertTextContains("1.5")
         compose.activityRule.scenario.recreate()
         node("기록 저장").assertIsNotEnabled()
@@ -1042,7 +1051,7 @@ class AppFlowTest {
         field("평균저류 시간").performTextReplacement("24");field("평균저류 분").performTextReplacement("60")
         field("평균저류 시간").assertTextContains("1");field("평균저류 분").assertTextContains("35")
         assertTrue(snapshot().treatments.isEmpty());assertTrue(snapshot().drafts.isEmpty())
-        click("확인");compose.onNodeWithContentDescription("이 화면 사용 안내").performClick();back()
+        click("확인");visitTreatmentGuideAndReturn()
         compose.onNodeWithContentDescription("평균저류시간 선택").assertTextContains("1시간 35분")
         click("평균저류시간 · 메모 접기");click("평균저류시간 · 메모 추가")
         compose.onNodeWithContentDescription("평균저류시간 선택").assertTextContains("1시간 35분")

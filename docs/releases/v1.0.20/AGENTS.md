@@ -68,3 +68,10 @@ Windows의 긴 임시 경로에서 SQLite가 DB 파일을 열 수 없어 전용 
 | rc2-process/result.txt | `15dac34e45a21891c0730fe5e7590b20306bd8b826b7517f6dc179ecdf0bc91a` |
 
 실물 Galaxy Z 플립7의 삼성 키보드·파일 선택기·생체 인증·장시간 절전은 이번 검사 범위 밖입니다. GitHub의 무거운 Android 진단 워크플로는 실행하지 않았습니다.
+
+## 게시 검증
+
+- 빌드 커밋 `d3cf54973b7a37e1fa02a3fbbc76946af8c0b89f`에서 최종 소스 커밋 `974132eb179d0d024ac5cb74ddfbfc80283dc81f`까지 변경한 파일은 이 버전의 `README.md`와 `AGENTS.md`입니다.
+- 배포 커밋 `d0ee78fd06b85daa6e5040605f829149be60b274`의 단일 부모는 위 소스 커밋입니다. 차이는 `.release/` 아래의 표에 있는 세 파일 추가뿐입니다. 각 Git 객체의 내용과 로컬 원본을 대조했습니다. 원격 주석 태그 `v1.0.20`가 이 배포 커밋을 가리킵니다.
+- 게시 워크플로가 세 파일을 검증한 뒤 정식 릴리스를 공개했습니다. 소스 커밋을 main에 푸시했을 때 Android 자동 진단 실행은 0건이었습니다. [게시 실행 기록](https://github.com/poyal/perilog/actions/runs/46686280031)
+- 공개 시각은 UTC 2026-12-01T16:02:25Z입니다. UTC 2026-12-01T16:03:19.4568557Z에 최신 정식 릴리스의 APK·ZIP·체크섬을 다시 내려받아 세 파일의 내용과 SHA-256을 대조했습니다. APK 서명·앱 ID·버전, ZIP의 PNG 95장과 매뉴얼 원본 일치도 확인했습니다. 태그 푸시 시작부터 확인 종료까지 89초가 걸렸습니다. [공개 릴리스](https://github.com/poyal/perilog/releases/tag/v1.0.20)

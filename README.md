@@ -615,5 +615,5 @@ Android 13 이상에서는 알림 권한이 없으면 첫 실행에 OS 권한 �
 
 - [오류 신고·기능 제안](https://github.com/poyal/perilog/issues) · [이메일 문의](mailto:poyal.work@gmail.com)
 - [전체 화면 안내](docs/화면-안내.md) · [텍스트 사용 안내](README.md)
-- [버전별 변경 내역](https://github.com/poyal/perilog/releases) · [검증 기록](docs/releases/v1.0.19/AGENTS.md)
+- [버전별 변경 내역](https://github.com/poyal/perilog/releases) · [검증 기록](docs/releases/v1.0.21/AGENTS.md)
 - [개발·빌드 안내](docs/development.md) · [릴리즈 운영 가이드](docs/release.md)

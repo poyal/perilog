@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Signed APK install/upgrade, OS permissions, SAF backup/restore on an isolated AVD."""
 import argparse
+import copy
 import datetime as dt
 import hashlib
 import json
@@ -76,6 +77,28 @@ def preferences(path):
         row = dict(protobuf_fields(entry))
         result[row[1].decode()] = row[2].hex()
     return result
+
+
+def delivery_migration_expectations(before, exported):
+    """Add only the documented v10 defaults to the expected v9 snapshot."""
+    tables = copy.deepcopy(before["tables"])
+    for row in tables["appointments"]:
+        row["deliveryDate"] = None
+    for row in tables["receipts"]:
+        row.update(shipmentId=None, plannedQuantities="{}")
+    for row in tables["replenishment_plans"]:
+        row["shipments"] = "[]"
+    backup = copy.deepcopy(exported)
+    for row in backup["appointments"]:
+        row["deliveryDate"] = None
+    for row in backup["receipts"]:
+        row.update(shipmentId=None, plannedQuantities={})
+    for row in backup["replenishmentPlans"]:
+        row["shipments"] = []
+        row["input"]["deliveryWindow"] = None
+        for line in row["calculation"]["lines"]:
+            line["usageKnown"] = True
+    return tables, backup
 
 
 def main():
@@ -206,8 +229,14 @@ def main():
         device.start(); device.tap("재고"); device.wait_text("13"); device.capture("inventory-after-restart")
         device.tap("기록"); device.capture("records-after-restart")
         after = device.snapshot("after")
-        for key in ["uid", "firstInstallTime", "schema", "integrity", "tables"]:
+        for key in ["uid", "firstInstallTime", "integrity"]:
             assert before[key] == after[key], "Preserved data changed: " + key
+        expected_tables = before["tables"]
+        if args.previous_apk and before["schema"] == 9 and after["schema"] == 10:
+            expected_tables, exported = delivery_migration_expectations(before, exported)
+        else:
+            assert before["schema"] == after["schema"], "Unexpected database migration"
+        assert expected_tables == after["tables"], "Preserved database fields changed"
         assert before["protectedFiles"] and before["protectedFiles"].items() <= after["protectedFiles"].items()
         old_preferences = preferences(args.output / "before/files/datastore/device.preferences_pb")
         new_preferences = preferences(args.output / "after/files/datastore/device.preferences_pb")

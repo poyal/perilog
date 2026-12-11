@@ -46,7 +46,8 @@ data class ReceiptLine(val id: String = newId(), val productId: String, val quan
 @Entity(tableName = "receipts") @Serializable
 data class Receipt(@PrimaryKey val id: String = newId(), val date: String = today(), val lines: List<ReceiptLine>,
     val memo: String = "", val createdAt: Long = System.currentTimeMillis(), val cancelled: Boolean = false,
-    val requestPlanId: String? = null)
+    val requestPlanId: String? = null, val shipmentId: String? = null,
+    @ColumnInfo(defaultValue="'{}'") val plannedQuantities: Map<String, Int> = emptyMap())
 
 @Entity(tableName = "counts") @Serializable
 data class StockCount(@PrimaryKey val id: String = newId(), val productId: String, val date: String = today(),
@@ -81,7 +82,8 @@ data class Appointment(@PrimaryKey val id: String = newId(), val date: String = 
     val departments: List<Department> = emptyList(), val care: CareTemplate? = null, val memo: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     @ColumnInfo(defaultValue="'[]'") val careItems: List<CareTask> = emptyList(),
-    @ColumnInfo(defaultValue="'{}'") val departmentTimes: Map<String,String> = emptyMap())
+    @ColumnInfo(defaultValue="'{}'") val departmentTimes: Map<String,String> = emptyMap(),
+    val deliveryDate: DeliveryDate? = null)
 
 @Entity(tableName = "contacts") @Serializable
 data class Contact(@PrimaryKey val id: String = newId(), val name: String, val phone: String = "",

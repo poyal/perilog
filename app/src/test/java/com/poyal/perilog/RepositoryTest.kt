@@ -310,6 +310,7 @@ class RepositoryTest {
     @Test fun versionSixMigrationPreservesDepartmentTimesAndCreatesEmptyAdjustments()=migrationPreservesData(6)
     @Test fun versionSevenMigrationPreservesExistingDataAndAddsRequests()=migrationPreservesData(7)
     @Test fun versionEightMigrationPreservesExistingDataAndAddsCalendarState()=migrationPreservesData(8)
+    @Test fun versionNineMigrationKeepsAppointmentsAndRequests()=migrationPreservesData(9)
     private fun migrationPreservesData(version:Int)=runBlocking {
         val context=ApplicationProvider.getApplicationContext<Context>()
         val file=File("schemas/com.poyal.perilog.data.JournalDb/$version.json").takeIf{it.exists()}
@@ -324,7 +325,10 @@ class RepositoryTest {
         val u=Usage(t.id,t.date,t.items,t.kind,t.createdAt)
         val template=UsageTemplate(id="night",name="밤 구성",items=t.items)
         val draft=Draft("draft",t.copy(id="draft",saved=false,usageConfirmed=false))
-        val receipt=Receipt(id="legacy-receipt",lines=listOf(ReceiptLine(id="legacy-lot",productId=p.id,quantity=10)))
+        val requestInput=ReplenishmentInput(visitDate=today(),nextVisitDate=java.time.LocalDate.now().plusDays(7).toString(),
+            pattern=UsagePattern(mode="DIRECT",directItems=listOf(Item(p.id,p.name,7))))
+        val legacyPlan=ReplenishmentPlan(id="legacy-plan",input=requestInput,calculation=calculateReplenishment(Snapshot(products=listOf(p)),requestInput,today()))
+        val receipt=Receipt(id="legacy-receipt",requestPlanId=legacyPlan.id.takeIf { version>=8 },lines=listOf(ReceiptLine(id="legacy-lot",productId=p.id,quantity=10)))
         val count=StockCount(id="legacy-count",productId=p.id,date=today(),quantity=8)
         val audit=Audit(id="legacy-audit",action="확인",targetId=t.id,before="",after="확인됨")
         val preferences=Preferences(darkMode="DARK",lastDrainUnit="kg")
@@ -336,6 +340,11 @@ class RepositoryTest {
         val contact=Contact(id="legacy-contact",name="테스트 연락처",phone="010-0000-0000")
         SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath("perilog.db"),null).use{legacy->
             entities.forEach{(table,entity)->legacy.execSQL(entity.jsonObject.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}",table))}
+            entities.forEach { (table, entity) ->
+                entity.jsonObject["indices"]?.jsonArray?.forEach { index ->
+                    legacy.execSQL(index.jsonObject.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+                }
+            }
             schema.getValue("setupQueries").jsonArray.forEach{legacy.execSQL(it.jsonPrimitive.content)}
             fun insert(table:String,row:JsonObject) {
                 val values=ContentValues()
@@ -357,6 +366,7 @@ class RepositoryTest {
             val draftRow=codec.encodeToJsonElement(draft).jsonObject.toMutableMap()
             draftRow["treatment"]=JsonObject(codec.encodeToJsonElement(draft.treatment).jsonObject.filterKeys{it in columns("treatments")})
             insert("drafts",JsonObject(draftRow))
+            if(version>=8) insert("replenishment_plans",codec.encodeToJsonElement(legacyPlan).jsonObject)
             insert("receipts",codec.encodeToJsonElement(receipt).jsonObject)
             insert("counts",codec.encodeToJsonElement(count).jsonObject)
             insert("audit",codec.encodeToJsonElement(audit).jsonObject)
@@ -373,9 +383,9 @@ class RepositoryTest {
         val upgraded=JournalDb.open(context)
         try {
             val restored=Repository(upgraded).snapshot()
-            assertEquals(9,upgraded.openHelper.readableDatabase.version)
+            assertEquals(10,upgraded.openHelper.readableDatabase.version)
+            assertEquals(if(version>=8) listOf(legacyPlan) else emptyList<ReplenishmentPlan>(),restored.replenishmentPlans)
             assertEquals(if(version>=7)listOf(adjustment)else emptyList<StockAdjustment>(),restored.adjustments)
-            assertTrue(restored.replenishmentPlans.isEmpty())
             assertEquals(listOf(p),restored.products)
             assertEquals(listOf(t),restored.treatments)
             assertEquals(listOf(u),restored.usages)

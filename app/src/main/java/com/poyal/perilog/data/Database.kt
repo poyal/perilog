@@ -12,6 +12,12 @@ import com.poyal.perilog.calendar.*
 import kotlinx.coroutines.sync.withLock
 
 class Converters {
+    @TypeConverter fun quantities(value: Map<String,Int>): String = codec.encodeToString(value)
+    @TypeConverter fun quantities(value: String): Map<String,Int> = codec.decodeFromString(value)
+    @TypeConverter fun deliveryDate(value: DeliveryDate?): String? = value?.let { codec.encodeToString(it) }
+    @TypeConverter fun deliveryDate(value: String?): DeliveryDate? = value?.let { codec.decodeFromString<DeliveryDate>(it) }
+    @TypeConverter fun shipments(value: List<PlannedShipment>): String = codec.encodeToString(value)
+    @TypeConverter fun shipments(value: String): List<PlannedShipment> = codec.decodeFromString(value)
     @TypeConverter fun replenishmentInput(value: ReplenishmentInput): String = codec.encodeToString(value)
     @TypeConverter fun replenishmentInput(value: String): ReplenishmentInput = codec.decodeFromString(value)
     @TypeConverter fun replenishmentCalculation(value: ReplenishmentCalculation): String = codec.encodeToString(value)
@@ -89,7 +95,7 @@ class Converters {
 @Database(entities=[Product::class,UsageTemplate::class,Treatment::class,Usage::class,Receipt::class,
     StockCount::class,Audit::class,Draft::class,SettingsRow::class,Department::class,CareTemplate::class,
     Appointment::class,Contact::class,StockAdjustment::class,ReplenishmentPlan::class,
-    CalendarConnection::class,CalendarLink::class,CalendarJob::class,CalendarDeviceState::class],version=9,exportSchema=true)
+    CalendarConnection::class,CalendarLink::class,CalendarJob::class,CalendarDeviceState::class],version=10,exportSchema=true)
 @TypeConverters(Converters::class)
 abstract class JournalDb : RoomDatabase() {
     abstract fun dao(): JournalDao
@@ -160,7 +166,15 @@ abstract class JournalDb : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS calendar_device_state (id INTEGER NOT NULL PRIMARY KEY, restored INTEGER NOT NULL)")
             }
         }
-        fun open(context: Context) = Room.databaseBuilder(context,JournalDb::class.java,"perilog.db").addMigrations(MIGRATION_1_2,MIGRATION_2_3,MIGRATION_3_4,MIGRATION_4_5,MIGRATION_5_6,MIGRATION_6_7,MIGRATION_7_8,MIGRATION_8_9).build()
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE appointments ADD COLUMN deliveryDate TEXT")
+                db.execSQL("ALTER TABLE receipts ADD COLUMN shipmentId TEXT")
+                db.execSQL("ALTER TABLE receipts ADD COLUMN plannedQuantities TEXT NOT NULL DEFAULT '{}'")
+                db.execSQL("ALTER TABLE replenishment_plans ADD COLUMN shipments TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
+        fun open(context: Context) = Room.databaseBuilder(context,JournalDb::class.java,"perilog.db").addMigrations(MIGRATION_1_2,MIGRATION_2_3,MIGRATION_3_4,MIGRATION_4_5,MIGRATION_5_6,MIGRATION_6_7,MIGRATION_7_8,MIGRATION_8_9,MIGRATION_9_10).build()
     }
 }
 
@@ -224,14 +238,32 @@ class Repository(val db: JournalDb) {
     }
     suspend fun deleteTemplate(id: String) = d.deleteTemplate(id)
     suspend fun receipt(r: Receipt) = db.withTransaction {
-        val s=read(); validate(s.copy(receipts=s.receipts.filterNot{it.id==r.id}+r))
-        log("입고 저장",r.id,s.receipts.find{it.id==r.id}?.let{codec.encodeToString(it)} ?: "",codec.encodeToString(r)); d.put(r)
+        val s=read()
+        if (r.shipmentId != null && !r.cancelled) require(s.receipts.none {
+            it.id != r.id && !it.cancelled && it.requestPlanId == r.requestPlanId && it.shipmentId == r.shipmentId
+        }) { "이미 수령한 배송이에요. 받은 내역에서 수량을 수정해 주세요." }
+        val previous = s.receipts.find { it.id == r.id }
+        val linked = s.replenishmentPlans.find { it.id == r.requestPlanId }
+        val planned = if (r.shipmentId == null || linked == null) emptyMap()
+            else previous?.plannedQuantities ?: allocateDeliveries(linked,s.receipts).amounts[r.shipmentId].orEmpty()
+        val saved = r.copy(plannedQuantities = planned)
+        validate(s.copy(receipts=s.receipts.filterNot{it.id==r.id}+saved))
+        log("입고 저장",r.id,previous?.let{codec.encodeToString(it)} ?: "",codec.encodeToString(saved))
+        d.put(saved)
     }
     suspend fun count(c: StockCount) = db.withTransaction {
         val s=read(); validate(s.copy(counts=s.counts+c)); d.put(c); log("재고 실사",c.id,"",codec.encodeToString(c))
     }
-    suspend fun replenishmentPlan(value: ReplenishmentPlan) = db.withTransaction {
+    suspend fun replenishmentPlan(value: ReplenishmentPlan, expected: ReplenishmentPlan? = null) = db.withTransaction {
         val s=read()
+        val previous = s.replenishmentPlans.find { it.id == value.id }
+        require(expected == null || expected == previous) { "요청이 바뀌었어요. 다시 열어 확인해 주세요." }
+        val receipts = s.receipts.filter { it.requestPlanId == value.id }
+        if (previous != null && previous.input.deliveryWindow != null && receipts.isNotEmpty()) {
+            require(previous.input == value.input && previous.calculation == value.calculation) { "받은 내역이 있어 원래 계산을 유지해 주세요." }
+            val closed = receipts.filterNot { it.cancelled }.mapNotNull { it.shipmentId }.toSet()
+            require(previous.shipments.filter { it.id in closed } == value.shipments.filter { it.id in closed }) { "수령한 배송은 받은 내역에서 수정해 주세요." }
+        }
         validate(s.copy(replenishmentPlans=s.replenishmentPlans.filterNot{it.id==value.id}+value))
         log("입고 요청 저장",value.id,s.replenishmentPlans.find{it.id==value.id}?.let{codec.encodeToString(it)} ?: "",codec.encodeToString(value))
         d.put(value)

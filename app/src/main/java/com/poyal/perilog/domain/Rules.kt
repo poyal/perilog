@@ -149,7 +149,11 @@ fun validate(s: Snapshot) {
         }
     }
     s.usages.forEach { date(it.date); items(it.items) }
-    s.receipts.forEach { r -> date(r.date); r.lines.forEach { require(it.productId in products && it.quantity in 1..100000); it.expiry?.let(::date) } }
+    s.receipts.forEach { r ->
+        date(r.date)
+        val limit = if (r.requestPlanId == null) 100000 else MAX_REQUEST_QUANTITY
+        r.lines.forEach { require(it.productId in products && it.quantity in 1..limit); it.expiry?.let(::date) }
+    }
     s.counts.forEach { date(it.date); require(it.productId in products && it.quantity in 0..1000000) }
     s.adjustments.forEach{date(it.date);require(it.productId in products && it.delta in -100000..100000 && it.delta!=0 && it.memo.isNotBlank()){"조정 수량과 사유를 확인해 주세요."}}
     val p=s.preferences

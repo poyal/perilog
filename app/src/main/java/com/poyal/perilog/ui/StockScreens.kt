@@ -53,7 +53,7 @@ import java.util.Locale
             }
         }
         Paper {
-            MenuRow("입고 요청 계산기","방문 사이 필요한 양 · 저장한 요청",Icons.Outlined.Calculate){navigate("requests")}
+            MenuRow("입고 요청 계산기","다음 입고 전날까지 필요한 양 · 저장한 요청",Icons.Outlined.Calculate){navigate("requests")}
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
             MenuRow("품목 관리 · 색상",icon=Icons.Outlined.Inventory2){navigate("products")}
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)

@@ -149,6 +149,85 @@ class ReplenishmentFlowTest {
         ui.waitUntil(10000) {snapshot().replenishmentPlans.single().calculation.lines.first {it.productId==p.id}.requested==32}
         assertEquals(20,inventory(snapshot()).products.getValue(p.id).balance)
     }
+    @Test fun bookingArrivalAndSplitQuantityFlow() {
+        val visit = LocalDate.now().plusDays(1)
+        val first = Appointment(id="supply-visit", date=visit.toString(), time="09:00")
+        val next = first.copy(id="next-supply-visit", date=visit.plusDays(14).toString(), deliveryDate=DeliveryDate(afterDays=3))
+        runBlocking {
+            app.repository.appointment(first)
+            app.repository.appointment(next)
+        }
+        show(ui.onNodeWithTag("home-appointment")).performClick()
+        show(ui.onNodeWithTag("appointment-menu-${first.id}")).performClick()
+        click("일정 수정")
+        click("입고 예정일 설정")
+        input("입고 예정일 · 방문 후 일수","3")
+        hideKeyboard(); click("저장")
+        ui.waitUntil(10000) { snapshot().appointments.first { it.id==first.id }.deliveryDate?.afterDays==3 }
+        click("이 일정으로 입고 요청 계산")
+        click("다음 병원 일정 불러오기")
+        show(ui.onNode(hasText(next.date,substring=true) and hasAnyAncestor(isDialog()) and hasClickAction())).performClick()
+        click("평소 사용 바꾸기");click("기본 구성 선택");click("기본 구성 A");click("이 사용으로 계산")
+        input("${p.name} 실제 요청할 수량","51");hideKeyboard()
+        click("배송 수량 정하기");click("첫 배송 설정");click("배송 추가");click("배송 추가")
+        val allocationLabels=listOf("균등 분배","수량 지정","이번에 안 받음")
+        allocationLabels.forEach { label ->
+            val button=ui.onAllNodes(hasText(label) and hasClickAction())[1]
+            show(button).assertIsDisplayed()
+            val layouts=mutableListOf<TextLayoutResult>()
+            ui.onAllNodesWithText(label,useUnmergedTree=true)[1].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout=layouts.single()
+            assertEquals("$label 마지막 글자",label.length,layout.getLineEnd(layout.lineCount-1))
+            for (line in 0 until layout.lineCount) {
+                // Centred lines have a paragraph offset. Compare their length to the measured text width.
+                assertFalse("$label 말줄임",layout.isLineEllipsized(line))
+                val length=layout.getLineRight(line)-layout.getLineLeft(line)
+                assertTrue("$label 가로 잘림",length<=layout.size.width+1f)
+                assertTrue("$label 세로 잘림",layout.getLineBottom(line)<=layout.size.height+1f)
+            }
+        }
+        // Bounds must be compared at the same scroll position.
+        val positions=allocationLabels.map { label -> ui.onAllNodes(hasText(label) and hasClickAction())[1].getUnclippedBoundsInRoot() }
+        assertTrue(positions.all { it.right>it.left && it.bottom>it.top })
+        for (i in positions.indices) for (j in 0 until i) {
+            val a=positions[i];val b=positions[j]
+            assertTrue("배송 수량 버튼 겹침", a.left>=b.right || a.right<=b.left || a.top>=b.bottom || a.bottom<=b.top)
+        }
+        show(ui.onAllNodes(hasText("수량 지정") and hasClickAction())[1]).performClick()
+        input("2차 ${p.name} 고정 수량","10");hideKeyboard()
+        click("요청안 저장")
+        ui.waitUntil(10000) { snapshot().replenishmentPlans.size==1 }
+        val plan=snapshot().replenishmentPlans.single()
+        assertEquals(visit.plusDays(3).toString(),plan.input.firstDelivery())
+        assertEquals(visit.plusDays(17).toString(),plan.input.nextDelivery())
+        assertEquals(listOf(21,10,20),allocateDeliveries(plan,emptyList()).amounts.values.map { it[p.id] })
+        back()
+        requests();click("${first.date} 입고 요청");click("물품 받았어요")
+        click("1차 · ${plan.input.firstDelivery()}")
+        input("${p.name} 이번에 받은 수량","19");hideKeyboard();click("받은 수량 저장")
+        ui.waitUntil(10000) { snapshot().receipts.any { it.shipmentId==plan.shipments.first().id } }
+        val stored=snapshot()
+        assertEquals(32,requestProgress(stored,plan).first { it.productId==p.id }.remaining)
+        assertEquals(39,inventory(stored).products.getValue(p.id).balance)
+        assertEquals(listOf(10,22),allocateDeliveries(plan,stored.receipts).amounts.values.map { it[p.id] })
+    }
+
+    @Test fun previousActualReceiptAndIntervalWorkWithoutNextAppointment() {
+        requests();click("새 입고 요청 계산")
+        click("지난 입고 간격으로 예상");click("실제 입고 이력에서")
+        val prior=snapshot().receipts.single()
+        show(ui.onNode(hasText(prior.date,substring=true) and hasAnyAncestor(isDialog()) and hasClickAction())).performClick()
+        click("지난 간격 적용")
+        click("평소 사용 바꾸기");click("기본 구성 선택");click("기본 구성 A");click("이 사용으로 계산")
+        click("요청안 저장")
+        ui.waitUntil(10000) { snapshot().replenishmentPlans.size==1 }
+        val input=snapshot().replenishmentPlans.single().input
+        assertEquals("",input.nextVisitDate)
+        assertEquals(prior.id,input.deliveryWindow!!.previousId)
+        assertEquals(LocalDate.now().plusDays(1).toString(),input.nextDelivery())
+        assertEquals(1,snapshot().receipts.size)
+    }
+
     @Test fun secondDeliveryAddsOnlyCheckedActualQuantityAndShowsRemaining() {
         val plan=savedPlan()
         runBlocking {app.repository.receipt(Receipt(id="first",date=today(),requestPlanId=plan.id,lines=listOf(ReceiptLine(productId=p.id,quantity=15))))}

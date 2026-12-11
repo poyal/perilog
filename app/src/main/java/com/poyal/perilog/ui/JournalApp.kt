@@ -221,7 +221,7 @@ private data class TreatmentDateChoice(val date:String="",val records:List<Treat
                     route.startsWith("requestReceive/")->RequestReceiptScreen(s,vm,route.substringAfter('/'),::back)
                     route.startsWith("appointmentStock/")->StockForecastScreen(s,vm,route.substringAfterLast('/'),now,::navigate,::back)
                     route.startsWith("appointmentDetail/")->AppointmentDetailScreen(s,route.substringAfter('/'),now,::navigate,::back,vm)
-                    route.startsWith("request/")->ReplenishmentEditor(s,vm,route.substringAfterLast('/'),if(route.startsWith("request/copy/"))route.split('/')[2]else null,::navigate,::back)
+                    route.startsWith("request/")->ReplenishmentEditor(s,vm,route.substringAfterLast('/'),if(route.startsWith("request/copy/"))route.split('/')[2]else null,::navigate,::back,if(route.startsWith("request/appointment/"))route.split('/')[2]else null)
                     route=="products"->ProductsScreen(s,::navigate,::back)
                     route=="templates"->TemplatesScreen(s,vm,::navigate,::back)
                     route=="stockHistory" || route=="receipts"->StockHistoryScreen(s,vm,null,::navigate,::back){editor(it)}

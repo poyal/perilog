@@ -78,7 +78,7 @@ class ImprovementsCapture {
         runBlocking {app.repository.restore(source.copy(replenishmentPlans=listOf(plan)))}
         ui.waitUntil(10000) {ui.onAllNodesWithText("오늘 기록 시작").fetchSemanticsNodes().isNotEmpty()}
         show(ui.onNodeWithText("피검사"));shot("71-appointment-forecast")
-        show(ui.onNodeWithTag("home-appointment")).performClick();shot("75-appointment-detail")
+        show(ui.onNodeWithTag("home-appointment")).performClick()
         show(ui.onNodeWithTag("appointment-menu-visit")).performClick();shot("88-appointment-detail-actions")
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);ui.waitForIdle()
         ui.onNodeWithContentDescription("뒤로").performClick()
@@ -93,9 +93,7 @@ class ImprovementsCapture {
         ui.onNodeWithContentDescription("뒤로").performClick()
         ui.onNode(hasText("재고") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).performClick()
         click("입고 요청 계산기");click("${today()} 입고 요청");shot("48-request-detail");click("요청 수정")
-        shot("49-request-dates")
         show(ui.onNodeWithText("직접 입력은 0~365일이에요.",substring=true));shot("74-request-extra-days")
-        show(ui.onNodeWithContentDescription("${p.name} 실제 요청할 수량"));shot("50-request-calculation")
         ui.onNodeWithContentDescription("뒤로").performClick()
         ui.onNodeWithContentDescription("뒤로").performClick()
         ui.onNodeWithContentDescription("뒤로").performClick()

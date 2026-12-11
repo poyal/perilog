@@ -24,7 +24,10 @@ fun Appointment.dayLabel(now: LocalDateTime): String {
 }
 
 fun Appointment.nextBooking(): Appointment = copy(id = newId(), date = "", time = "", memo = "",
-    care = null, careItems = selectedCareItems().map{it.copy(time=null)}, departmentTimes=emptyMap(), createdAt = System.currentTimeMillis())
+    deliveryDate = deliveryDate?.let { rule ->
+        val days = ChronoUnit.DAYS.between(LocalDate.parse(date), LocalDate.parse(rule.resolve(date)))
+        if (days in 0..3650) DeliveryDate(afterDays = days.toInt(), source = "이전 병원 일정", sourceId = id) else null
+    }, care = null, careItems = selectedCareItems().map{it.copy(time=null)}, departmentTimes=emptyMap(), createdAt = System.currentTimeMillis())
 
 /** Expand old bundles without losing saved task names, icons, or their catalogue identity. */
 fun CareTemplate.individualItems(): List<CareTemplate> = if(tasks.isEmpty())listOf(this) else
@@ -67,6 +70,7 @@ fun validateAppointments(s: Snapshot) {
     s.departments.forEach(::department); s.careTemplates.forEach(::care)
     s.appointments.forEach {
         LocalDate.parse(it.date)
+        it.deliveryDate?.let { rule -> require(rule.resolve(it.date) >= it.date) { "입고 예정일은 방문 당일 이후로 선택해 주세요." } }
         require(it.validTimes()) { "예약시간과 지정한 치료 시간을 HH:mm 형식으로 입력해 주세요." }
         ids(it.departments.map { d -> d.id }); it.departments.forEach(::department); it.care?.let(::care)
         ids(it.careItems.map { task -> task.id })

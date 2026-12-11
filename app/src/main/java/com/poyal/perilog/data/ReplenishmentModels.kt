@@ -8,6 +8,8 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
 
+const val MAX_REQUEST_QUANTITY = 1_000_000
+
 /** Exact quantities: rounding is deferred until the final EA request. */
 @Serializable
 data class SupplyAmount(val numerator: Long = 0, val denominator: Long = 1) : Comparable<SupplyAmount> {
@@ -62,7 +64,8 @@ data class ReplenishmentInput(
     val requestOverrides: Map<String, Int> = emptyMap(),
     // Missing in older backups: retain the original buffer-before-stock formula.
     val calculationVersion: Int = 1,
-    val extraQuantities: Map<String, Int> = emptyMap()
+    val extraQuantities: Map<String, Int> = emptyMap(),
+    val deliveryWindow: DeliveryWindow? = null
 )
 
 /** Captured before any delivery: later receipts never enter this calculation twice. */
@@ -76,7 +79,7 @@ data class ReplenishmentLine(
     val productId: String, val name: String, val currentStock: Int?,
     val visitStock: SupplyAmount?, val beforeShortage: SupplyAmount,
     val demand: SupplyAmount, val buffer: SupplyAmount,
-    val suggested: Int, val requested: Int
+    val suggested: Int, val requested: Int, val usageKnown: Boolean = true
 )
 
 @Serializable
@@ -89,5 +92,6 @@ data class ReplenishmentCalculation(
 data class ReplenishmentPlan(
     @PrimaryKey val id: String = newId(), val input: ReplenishmentInput,
     val calculation: ReplenishmentCalculation, val memo: String = "",
-    val createdAt: Long = System.currentTimeMillis(), val updatedAt: Long = createdAt
+    val createdAt: Long = System.currentTimeMillis(), val updatedAt: Long = createdAt,
+    @androidx.room.ColumnInfo(defaultValue="'[]'") val shipments: List<PlannedShipment> = emptyList()
 )

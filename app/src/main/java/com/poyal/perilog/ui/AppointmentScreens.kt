@@ -85,6 +85,7 @@ private fun careIcon(key:String)=careIcons.find{it.key==key} ?: careIcons.first(
         a.departments.sortedBy{a.departmentTime(it)}.forEach { DepartmentTag(it,a.departmentTime(it)) }
     }
     if(a.selectedCareItems().isNotEmpty())CareTasks(a.selectedCareItems())
+    a.deliveryDate?.let { Hint("입고 예정일 · ${it.resolve(a.date)}") }
     MemoBlock(a.memo)
 }
 
@@ -167,7 +168,22 @@ private fun careIcon(key:String)=careIcons.find{it.key==key} ?: careIcons.first(
                 }
             }
             AppointmentDetails(a)
+            SmallButton(onClick={navigate("request/appointment/${a.id}/${newId()}")}) { Text("이 일정으로 입고 요청 계산") }
             if(!a.endsAt().isBefore(now)) AppointmentStockSummary(s,a,now,navigate)
+            a.deliveryDate?.resolve(a.date)?.takeIf { it >= now.toLocalDate().toString() }?.let { arrival ->
+                val estimate = remember(s,arrival,now.toLocalDate()) { runCatching { forecastStock(s,arrival,now.toLocalDate().toString()) }.getOrNull() }
+                if (estimate != null) {
+                    Section("${arrival} 입고 직전 예상 재고")
+                    estimate.lines.forEach { line ->
+                        val balance = line.balance
+                        Hint("${line.name} · " + when {
+                            balance == null -> "미확인"
+                            balance.numerator < 0 -> "약 ${line.shortage!!.label()}개 부족"
+                            else -> "약 ${balance.label()}개 남음"
+                        })
+                    }
+                }
+            }
         }
         AppointmentCalendarStatus(vm,a.id,navigate)
     }
@@ -219,10 +235,15 @@ private fun careIcon(key:String)=careIcons.find{it.key==key} ?: careIcons.first(
         codec.encodeToString(a)!=original,back,{
             vm.act("병원 일정을 저장했어요"){vm.repository.appointment(a.copy(memo=a.memo.trim(),care=null,careItems=a.selectedCareItems(),
                 time=if(a.departments.isEmpty())a.time else a.departments.minOf{a.departmentTime(it)}));back()}
-        },validDate && validTime,busy=busy) {
+        },validDate && validTime && (a.deliveryDate == null || runCatching { a.deliveryDate!!.resolve(a.date) >= a.date }.getOrDefault(false)),busy=busy) {
         Paper {
             DateControl(a.date,{a=a.copy(date=it)},"예약일")
             if(a.departments.isEmpty())TimeControl("예약시간",a.time,{a=a.copy(time=it.orEmpty())})
+        }
+        Paper {
+            AppointmentDeliveryEditor(s, a) { a = a.copy(deliveryDate = it) }
+            if (validDate && a.deliveryDate != null && !runCatching { a.deliveryDate!!.resolve(a.date) >= a.date }.getOrDefault(false))
+                Hint("입고 예정일은 방문 당일부터 3,650일 이내로 정해 주세요.")
         }
         Paper {
             Section("진료과 · 여러 개 선택")

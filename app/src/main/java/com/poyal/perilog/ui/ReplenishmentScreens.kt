@@ -39,7 +39,7 @@ import java.time.LocalDate
             val progress=requestProgress(s,p)
             Paper(Modifier.clickable { navigate("requestDetail/${p.id}") }.testTag("request-${p.id}")) {
                 Section("${p.input.visitDate} 입고 요청")
-                Hint("다음 방문 ${p.input.nextVisitDate} · ${p.calculation.days}일분")
+                Hint(if (p.input.deliveryWindow == null) "다음 방문 ${p.input.nextVisitDate} · ${p.calculation.days}일분" else "입고 ${p.input.firstDelivery()} → 다음 정기 입고 ${p.input.nextDelivery()} · ${p.calculation.days}일분")
                 Text(if(progress.all { it.remaining==0 }) "받을 물품이 없어요" else "아직 받을 품목 ${progress.count { it.remaining>0 }}개", fontWeight=FontWeight.SemiBold)
                 MemoBlock(p.memo)
                 SmallButton(onClick={navigate("request/copy/${p.id}/${newId()}")}) { Text("다음 요청으로 복사") }
@@ -49,22 +49,39 @@ import java.time.LocalDate
 }
 
 @Serializable private data class RequestDraft(val id: String, val input: ReplenishmentInput,
-    val memo: String="", val basis: ReplenishmentBasis?=null, val createdAt: Long=System.currentTimeMillis())
+    val memo: String="", val basis: ReplenishmentBasis?=null, val createdAt: Long=System.currentTimeMillis(),
+    val shipments: List<PlannedShipment> = emptyList())
 
-@Composable fun ReplenishmentEditor(s: Snapshot, vm: JournalViewModel, id: String, copyFrom: String?, navigate: (String)->Unit, back: ()->Unit) {
+@Composable fun ReplenishmentEditor(s: Snapshot, vm: JournalViewModel, id: String, copyFrom: String?, navigate: (String)->Unit, back: ()->Unit, appointmentId: String? = null) {
     val existing=s.replenishmentPlans.find { it.id==id }
     var draft by rememberJsonState("request:$id") {
         val copied=s.replenishmentPlans.find { it.id==copyFrom }
         val input=existing?.input ?: copied?.input?.copy(visitDate=today(),nextVisitDate="",historyFrom=LocalDate.now().minusDays(28).toString(),
             historyTo=LocalDate.now().minusDays(1).toString(),changes=emptyList(),stockOverrides=emptyMap(),requestOverrides=emptyMap(),
-            calculationVersion=2,extraQuantities=emptyMap()) ?: ReplenishmentInput(calculationVersion=2)
-        RequestDraft(id,input,existing?.memo ?: copied?.memo ?: "",existing?.calculation?.basis,existing?.createdAt ?: System.currentTimeMillis())
+            calculationVersion=2,extraQuantities=emptyMap(),deliveryWindow=DeliveryWindow()) ?: ReplenishmentInput(calculationVersion=2,deliveryWindow=DeliveryWindow())
+        val booking = s.appointments.find { it.id == appointmentId }
+        RequestDraft(id,if (existing == null && booking != null) input.useBooking(booking,true) else input,
+            existing?.memo ?: copied?.memo ?: "",existing?.calculation?.basis,existing?.createdAt ?: System.currentTimeMillis(),existing?.shipments.orEmpty())
     }
+    val originalPlanJson = rememberSaveable(id) { existing?.let { codec.encodeToString(it) }.orEmpty() }
+    val openedPlan = remember(originalPlanJson) { originalPlanJson.takeIf { it.isNotEmpty() }?.let { codec.decodeFromString<ReplenishmentPlan>(it) } }
     val original=rememberSaveable(id) { codec.encodeToString(draft) }
     var patternTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var details by rememberSaveable { mutableStateOf(false) }
     var datesExpanded by rememberSaveable { mutableStateOf(false) }
     var editingStock by rememberSaveable { mutableStateOf<String?>(null) }
+    val afterReceipt = existing != null && existing.input.deliveryWindow != null && s.receipts.any { it.requestPlanId == id }
+    if (afterReceipt) {
+        val locked = existing.copy(shipments = draft.shipments)
+        val error = runCatching { validateShipments(locked) }.exceptionOrNull()
+        EditorPage("입고 요청 수정","받은 내역과 총요청량을 유지하고 남은 배송을 조정해요", draft.shipments != existing.shipments,back,{
+            vm.act("배송 일정을 저장했어요") { vm.repository.replenishmentPlan(locked.copy(updatedAt=System.currentTimeMillis()), openedPlan); back() }
+        },error == null,"요청안 저장",vm.busy.collectAsState().value) {
+            DeliverySchedule(locked,s.receipts) { draft = draft.copy(shipments = it) }
+            error?.message?.let { Hint(it) }
+        }
+        return
+    }
     val target=patternTarget
     if(target!=null) {
         val selected=if(target=="base") draft.input.pattern else draft.input.changes.firstOrNull { it.id==target }?.pattern
@@ -78,6 +95,17 @@ import java.time.LocalDate
     }
     val attempt=remember(s,draft) { runCatching { calculateReplenishment(s,draft.input,today(),draft.basis) } }
     val calculated=attempt.getOrNull()
+    val inbound = draft.input.deliveryWindow != null
+    val arriving = runCatching { draft.input.firstDelivery() }.getOrNull()
+    val ending = runCatching { draft.input.nextDelivery() }.getOrNull()?.takeIf { it.isNotBlank() }
+    val rows = draft.shipments.mapIndexed { index, row -> if (index == 0 && arriving != null) row.copy(date = arriving) else row }
+    val candidate = calculated?.let { ReplenishmentPlan(draft.id,draft.input,it,draft.memo,draft.createdAt,shipments=rows) }
+    val scheduleError = candidate?.let { runCatching { validateShipments(it) }.exceptionOrNull() }
+    val atArrival = remember(s,draft.input,draft.basis) {
+        if (inbound && ending == null && arriving != null) runCatching {
+            previewArrival(s,draft.input,today(),draft.basis)
+        }.getOrNull() else null
+    }
     var lastValidJson by rememberSaveable { mutableStateOf(existing?.calculation?.let {codec.encodeToString(it)}) }
     LaunchedEffect(calculated) { if(calculated!=null) lastValidJson=codec.encodeToString(calculated) }
     val result=calculated ?: lastValidJson?.let {codec.decodeFromString<ReplenishmentCalculation>(it)}
@@ -86,20 +114,29 @@ import java.time.LocalDate
         val length=java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(draft.input.historyFrom),LocalDate.parse(draft.input.historyTo))+1
         draft.input.copy(historyFrom=LocalDate.now().minusDays(length).toString(),historyTo=LocalDate.now().minusDays(1).toString())
     } else draft.input
-    val latest=remember(s,latestInput,hasReceipts) { if(existing!=null && !hasReceipts && today()<=draft.input.visitDate)
+    val latest=remember(s,latestInput,hasReceipts) { if(existing!=null && !hasReceipts && arriving != null && today()<=arriving)
         runCatching { calculateReplenishment(s,latestInput,today()) }.getOrNull() else null }
-    EditorPage(if(existing==null) "입고 요청 계산기" else "입고 요청 수정", "다음 방문까지 필요한 물품을 계산해요",
+    EditorPage(if(existing==null) "입고 요청 계산기" else "입고 요청 수정", if(inbound) "다음 정기 입고 전날까지 쓸 물품을 계산해요" else "다음 방문까지 필요한 물품을 계산해요",
         codec.encodeToString(draft)!=original,back,{
-            result?.let { calculation -> vm.act("입고 요청을 저장했어요") {
-                vm.repository.replenishmentPlan(ReplenishmentPlan(draft.id,draft.input,calculation,draft.memo,draft.createdAt,System.currentTimeMillis()));back()
+            candidate?.let { plan -> vm.act("입고 요청을 저장했어요") {
+                vm.repository.replenishmentPlan(plan.copy(updatedAt=System.currentTimeMillis()), openedPlan);back()
             } }
-        },calculated!=null && calculated.lines.isNotEmpty(),"요청안 저장",vm.busy.collectAsState().value) {
+        },calculated!=null && calculated.lines.isNotEmpty() && scheduleError == null,"요청안 저장",vm.busy.collectAsState().value) {
         Paper {
             DateControl(draft.input.visitDate,{draft=draft.copy(input=draft.input.copy(visitDate=it))},"이번 방문일")
             HorizontalDivider()
             DateControl(draft.input.nextVisitDate,{draft=draft.copy(input=draft.input.copy(nextVisitDate=it))},"다음 방문일")
-            calculated?.let { Hint("${it.days}일분 · ${draft.input.visitDate}부터 ${LocalDate.parse(draft.input.nextVisitDate).minusDays(1)}까지") }
-            if(s.appointments.any { it.date>=today() }) {
+            if (inbound) RequestDeliveryDates(s,draft.input,calculated,draft.basis) { draft = draft.copy(input=it) }
+            calculated?.let { Hint("${it.days}일분 · ${arriving}부터 ${LocalDate.parse(ending).minusDays(1)}까지") }
+            atArrival?.forEach { line ->
+                val balance = line.balance
+                Hint("${line.name} · 입고 직전 " + when {
+                    balance == null -> "미확인"
+                    balance.numerator < 0 -> "약 ${(SupplyAmount() - balance).label()}개 부족"
+                    else -> "약 ${balance.label()}개 남음"
+                })
+            }
+            if(!inbound && s.appointments.any { it.date>=today() }) {
                 SmallButton(onClick={datesExpanded=!datesExpanded}) { Text("병원 예약에서 선택") }
                 if(datesExpanded) s.appointments.filter { it.date>=today() }.sortedBy { it.date }.distinctBy { it.date }.forEach { a ->
                     Text(a.date+" · "+a.departments.joinToString { it.name })
@@ -143,20 +180,20 @@ import java.time.LocalDate
             } else Hint("재고가 충분해 기본 요청이 0개여도 선택한 여유분은 더 받아요.")
             NumberInput("여유분 더하기",draft.input.bufferDays,{draft=draft.copy(input=draft.input.copy(bufferDays=it ?: 0))},"일")
             ButtonRow { listOf(0,3,7).forEach { n->SelectionChip(draft.input.bufferDays==n,{draft=draft.copy(input=draft.input.copy(bufferDays=n))},{Text(if(n==0) "없음" else "${n}일")}) } }
-            Hint("직접 입력은 0~365일이에요. 다음 방문 직전의 사용량을 기준으로 더해요.")
+            Hint("직접 입력은 0~365일이에요. 계산 기간 마지막 날의 사용량을 기준으로 더해요.")
             if(draft.input.requestOverrides.isNotEmpty()) Hint("최종 수량을 직접 지정한 ${draft.input.requestOverrides.size}개 품목은 지정한 수량을 유지해요.")
         }
         if(latest!=null && latest!=calculated) Paper {
             Section("최신 기록으로 다시 계산")
             Hint("저장한 기준 ${draft.basis?.asOf ?: today()} · 새 기준 ${latest.basis.asOf}")
             latest.lines.filter { it.requested>0 || it.visitStock!=null }.forEach { line ->
-                Text("${line.name}: 방문일 ${line.visitStock?.let { "약 ${it.label()}EA" } ?: "미확인"} · 계산 요청 약 ${line.suggested}EA")
+                Text("${line.name}: ${if (inbound) "입고 직전" else "방문일"} ${line.visitStock?.let { "약 ${it.label()}EA" } ?: "미확인"} · 계산 요청 약 ${line.suggested}EA")
             }
             SmallButton(onClick={draft=draft.copy(input=latestInput,basis=latest.basis)}) {Text("새 계산 적용")}
             Hint("직접 수정한 요청량은 유지해요.")
         }
         if(hasReceipts) Paper {Hint("이미 받은 물품이 있어 저장한 계산 기준을 유지해요. 요청량을 바꿔도 실제 입고는 바뀌지 않아요.")}
-        if(calculated==null) Paper {Hint(if(draft.input.nextVisitDate.isBlank()) "다음 방문일을 선택해 주세요." else attempt.exceptionOrNull()?.message ?: "입력한 조건을 확인해 주세요.");if(result!=null)Hint("아래 수량은 마지막으로 계산한 값이에요. 입력을 고치면 다시 계산해요.")}
+        if(calculated==null) Paper {Hint(if(inbound && arriving == null) "이번 입고 예정일을 정해 주세요." else if(inbound && ending == null) "다음 정기 입고일이나 지난 입고 간격을 정해 주세요." else if(!inbound && draft.input.nextVisitDate.isBlank()) "다음 방문일을 선택해 주세요." else attempt.exceptionOrNull()?.message ?: "입력한 조건을 확인해 주세요.");if(result!=null)Hint("아래 수량은 마지막으로 계산한 값이에요. 입력을 고치면 다시 계산해요.")}
         if(s.products.isEmpty()) Paper {Hint("사용하는 품목을 먼저 등록해 주세요.");Action("품목 등록하기",{navigate("products")})}
         result?.lines?.forEach { line -> key(line.productId) {
             Paper(Modifier.testTag("request-line-${line.productId}")) {
@@ -164,9 +201,9 @@ import java.time.LocalDate
                     s.products.find { it.id==line.productId }?.let { ColorDot(it.color,24,it.name) };Section(line.name)
                 }
                 QuantitySummary(if(result.basis.asOf==today())"현재 재고" else "${result.basis.asOf} 기준 재고",line.currentStock?.let { "$it EA" } ?: "미등록")
-                QuantitySummary("방문일 예상 재고",line.visitStock?.let { "약 ${it.label()} EA" } ?: "미확인")
+                QuantitySummary(if (inbound) "입고 직전 예상 재고" else "방문일 예상 재고",line.visitStock?.let { "약 ${it.label()} EA" } ?: "미확인")
                 if(line.currentStock!=null && line.currentStock<0) Hint("현재 재고가 음수예요. 실제 보유 수량을 확인해 주세요.")
-                if(line.beforeShortage.numerator>0) Text("방문 전 약 ${line.beforeShortage.label()}EA 부족 예상",color=MaterialTheme.colorScheme.error)
+                if(line.beforeShortage.numerator>0) Text("${if (inbound) "입고" else "방문"} 전 약 ${line.beforeShortage.label()}EA 부족 예상",color=MaterialTheme.colorScheme.error)
                 if(line.visitStock==null) Hint("보유 재고를 빼지 않은 필요량이에요.")
                 SmallButton(onClick={editingStock=if(editingStock==line.productId)null else line.productId}) {Text("방문일 잔량 직접 입력")}
                 if(editingStock==line.productId) {
@@ -175,7 +212,8 @@ import java.time.LocalDate
                     SmallButton(onClick={navigate("count/${line.productId}")}) {Text("실제 재고 수량 맞추기")}
                     if(line.productId in draft.input.stockOverrides) SmallButton(onClick={draft=draft.copy(input=draft.input.copy(stockOverrides=draft.input.stockOverrides-line.productId))}) {Text("잔량 보정 해제")}
                 }
-                QuantitySummary("${result.days}일 동안 사용할 양","약 ${line.demand.label()} EA")
+                if (!line.usageKnown) Hint("이 품목의 사용 기록이 부족해요. 평소 사용 바꾸기에서 사용량을 입력해 주세요.")
+                QuantitySummary("${result.days}일 동안 사용할 양",if (line.usageKnown) "약 ${line.demand.label()} EA" else "미확인")
                 QuantitySummary("기본 필요량","약 ${(line.demand-(line.visitStock ?: SupplyAmount())).nonNegative().label()} EA")
                 QuantitySummary("여유 일수분","약 ${line.buffer.label()} EA")
                 if(draft.input.calculationVersion==2) {
@@ -193,7 +231,7 @@ import java.time.LocalDate
                     QuantitySummary("개별 추가분","$extra EA")
                 }
                 HorizontalDivider()
-                QuantitySummary("계산한 요청량","약 ${line.suggested} EA")
+                QuantitySummary("계산한 요청량",if (line.usageKnown) "약 ${line.suggested} EA" else "사용량 미확인")
                 QuantitySummary("최종 요청량","${line.requested} EA")
                 NumberInput("${line.name} 실제 요청할 수량",draft.input.requestOverrides[line.productId] ?: line.requested,{q->draft=draft.copy(input=draft.input.copy(requestOverrides=draft.input.requestOverrides+(line.productId to (q ?: 0))))},"EA",large=true)
                 if(line.productId in draft.input.requestOverrides) {
@@ -202,6 +240,8 @@ import java.time.LocalDate
                 }
             }
         } }
+        if (candidate != null && inbound) DeliverySchedule(candidate,s.receipts) { draft = draft.copy(shipments = it) }
+        scheduleError?.message?.let { Hint(it) }
         Paper {OutlinedTextField(draft.memo,{draft=draft.copy(memo=it)},label={Text("요청 메모")},modifier=Modifier.fillMaxWidth());Hint("요청안을 저장해도 실제 재고는 늘지 않아요.")}
     }
 }
@@ -303,24 +343,25 @@ import java.time.LocalDate
     val p=s.replenishmentPlans.find { it.id==id } ?: return
     val context=LocalContext.current
     var shareError by rememberSaveable { mutableStateOf(false) }
-    Page("저장한 입고 요청","${p.input.visitDate} ~ ${p.input.nextVisitDate} · ${p.calculation.days}일분",back) {
+    Page("저장한 입고 요청","${p.input.firstDelivery()} ~ ${LocalDate.parse(p.input.nextDelivery()).minusDays(1)} · ${p.calculation.days}일분",back) {
         Action("물품 받았어요",{navigate("requestReceive/$id")},icon=Icons.Outlined.Inventory2)
         Paper {
             ButtonRow {
                 SmallButton(onClick={navigate("request/$id")}) {Text("요청 수정")}
-                SmallButton(onClick={(context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("입고 요청",p.shareText()))}) {Text("요청 내용 복사")}
-                SmallButton(onClick={shareError=runCatching {context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,p.shareText()),"입고 요청 공유"))}.isFailure}) {Text("공유")}
+                SmallButton(onClick={(context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("입고 요청",p.shareText(s.receipts)))}) {Text("요청 내용 복사")}
+                SmallButton(onClick={shareError=runCatching {context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,p.shareText(s.receipts)),"입고 요청 공유"))}.isFailure}) {Text("공유")}
             }
             if(shareError) Hint("공유할 앱을 열지 못했어요. 요청 내용 복사를 이용해 주세요.")
             MemoBlock(p.memo)
             Hint("계산 기준 ${p.calculation.basis.asOf} · 요청 수정에서 새 계산을 확인할 수 있어요.")
         }
+        if (p.shipments.isNotEmpty()) Paper { DeliverySummary(p,s.receipts,allocateDeliveries(p,s.receipts)) }
         requestProgress(s,p).filter { it.requested>0 || it.received>0 }.forEach { line->Paper {
             Section(line.name)
             QuantitySummary("요청","${line.requested} EA");QuantitySummary("받은 양","${line.received} EA");QuantitySummary("남은 양","${line.remaining} EA")
             if(line.excess>0) Hint("요청보다 ${line.excess}EA 더 받았어요.")
             p.calculation.lines.find { it.productId==line.productId }?.let { original->
-                Hint("저장 당시 방문일 예상 재고 ${original.visitStock?.let { "약 ${it.label()}EA" } ?: "미확인"}")
+                Hint("저장 당시 ${if (p.input.deliveryWindow != null) "입고 직전" else "방문일"} 예상 재고 ${original.visitStock?.let { "약 ${it.label()}EA" } ?: "미확인"}")
                 QuantitySummary("기본 필요량","약 ${(original.demand-(original.visitStock ?: SupplyAmount())).nonNegative().label()} EA")
                 QuantitySummary("여유 일수분","약 ${original.buffer.label()} EA")
                 if(p.input.calculationVersion==2) QuantitySummary("개별 추가분","${p.input.extraQuantities[line.productId] ?: 0} EA")
@@ -347,20 +388,39 @@ import java.time.LocalDate
     val progress=requestProgress(s,plan)
     var receipt by rememberJsonState("request-receive:$planId") { Receipt(lines=emptyList(),requestPlanId=planId) }
     val original=rememberSaveable { codec.encodeToString(receipt) }
+    val allocation = remember(plan,s.receipts) { allocateDeliveries(plan,s.receipts) }
+    fun fill(quantities: Map<String,Int>, shipment: String?) {
+        receipt = receipt.copy(shipmentId = shipment, lines = quantities.filterValues { it > 0 }.map { (id,q) ->
+            ReceiptLine(productId=id,quantity=q)
+        })
+    }
     EditorPage("물품 받았어요","이번에 받은 품목과 수량을 확인해요",codec.encodeToString(receipt)!=original,back,{
         val savedReceipt = receipt
         vm.act("받은 물품을 재고에 더했어요", onSuccess = back) {
             vm.repository.receipt(savedReceipt)
             // The next receipt uses the remaining quantity from the published snapshot.
-            vm.state.first { current -> savedReceipt in current.receipts }
+            vm.state.first { current -> current.receipts.any { it.id == savedReceipt.id } }
         }
-    },receipt.date<=today() && receipt.lines.isNotEmpty() && receipt.lines.all { it.quantity in 1..100000 },"받은 수량 저장",vm.busy.collectAsState().value) {
+    },receipt.date<=today() && receipt.lines.isNotEmpty() && receipt.lines.all { it.quantity in 1..MAX_REQUEST_QUANTITY },"받은 수량 저장",vm.busy.collectAsState().value) {
         Paper {Section("${plan.input.visitDate} 입고 요청");DateControl(receipt.date,{receipt=receipt.copy(date=it)},"입고일")}
+        Paper {
+            Section("이번에 받을 물량")
+            ButtonRow {
+                plan.shipments.forEachIndexed { index, row ->
+                    if (row.id !in allocation.completed) SmallButton(emphasized=receipt.shipmentId == row.id,onClick={
+                        fill(allocation.amounts[row.id].orEmpty(),row.id)
+                    }) { Text("${index+1}차 · ${row.date.ifBlank { "미정" }}") }
+                }
+                SmallButton(onClick={ fill(progress.associate { it.productId to it.remaining },receipt.shipmentId) }) { Text("남은 수량 전부") }
+                if (receipt.shipmentId != null) SmallButton(onClick={ fill(emptyMap(),null) }) { Text("별도 수령") }
+            }
+            if (receipt.shipmentId != null) Hint("받은 품목과 개수를 확인하세요. 저장하면 이 배송의 수령을 마쳐요.")
+        }
         progress.forEach { line->key(line.productId) {
             val selected=receipt.lines.find { it.productId==line.productId }
             Paper {
                 Row(verticalAlignment=Alignment.CenterVertically) {
-                    Checkbox(selected!=null,{checked->receipt=receipt.copy(lines=receipt.lines.filterNot { it.productId==line.productId }+if(checked)listOf(ReceiptLine(productId=line.productId,quantity=line.remaining.coerceAtMost(100000))) else emptyList())},modifier=Modifier.semantics {contentDescription="${line.name} 받음"})
+                    Checkbox(selected!=null,{checked->receipt=receipt.copy(lines=receipt.lines.filterNot { it.productId==line.productId }+if(checked)listOf(ReceiptLine(productId=line.productId,quantity=line.remaining)) else emptyList())},modifier=Modifier.semantics {contentDescription="${line.name} 받음"})
                     Text(line.name,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
                 }
                 QuantitySummary("요청","${line.requested} EA");QuantitySummary("받은 양","${line.received} EA");QuantitySummary("남은 양","${line.remaining} EA")
@@ -368,7 +428,7 @@ import java.time.LocalDate
                     NumberInput("${line.name} 이번에 받은 수량",selected.quantity,{q->receipt=receipt.copy(lines=receipt.lines.map { if(it.productId==line.productId)it.copy(quantity=q ?: 0) else it })},"EA",large=true)
                     Hint("저장하면 받은 양이 ${line.received+selected.quantity}EA가 돼요.")
                     if(line.received+selected.quantity>line.requested) Hint("요청량보다 더 받은 수량도 그대로 기록해요.")
-                    if(selected.quantity !in 1..100000) Hint("이번에 받은 수량을 1~100,000EA로 입력해 주세요.")
+                    if(selected.quantity !in 1..MAX_REQUEST_QUANTITY) Hint("이번에 받은 수량을 1~1,000,000EA로 입력해 주세요.")
                 }
             }
         } }

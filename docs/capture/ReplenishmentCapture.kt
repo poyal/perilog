@@ -58,10 +58,9 @@ class ReplenishmentCapture {
         show(ui.onNodeWithText("입고 요청 계산기"));shot("46-request-entry")
         click("입고 요청 계산기");shot("47-request-list")
         click("${input.visitDate} 입고 요청");shot("48-request-detail")
-        click("요청 수정");shot("49-request-dates")
+        click("요청 수정")
         show(ui.onNodeWithContentDescription("이번 방문일 날짜 선택")).performClick();shot("56-request-calendar")
         click("취소")
-        show(ui.onNodeWithTag("request-line-${p.id}"));shot("50-request-calculation")
         click("평소 사용 바꾸기");click("사용 구성");click("기본 구성 선택");click("기본 구성 A")
         click("+ 다른 구성도 사용해요");click("다른 구성 B");show(ui.onNodeWithContentDescription("다른 구성 B 늘리기")).performClick()
         click("+ 다른 구성도 사용해요");click("다른 구성 C");repeat(2) {show(ui.onNodeWithContentDescription("다른 구성 C 늘리기")).performClick()}
@@ -69,9 +68,41 @@ class ReplenishmentCapture {
         click("이 사용으로 계산");click("취소");click("확인")
         val received=Receipt(id="first-delivery",date=today(),requestPlanId=plan.id,lines=listOf(ReceiptLine(productId=p.id,quantity=15),ReceiptLine(productId=q.id,quantity=12)))
         runBlocking {app.repository.receipt(received)}
-        click("물품 받았어요");show(ui.onNodeWithContentDescription("${p.name} 받음")).performClick();shot("52-request-receive")
+        click("물품 받았어요");show(ui.onNodeWithContentDescription("${p.name} 받음")).performClick()
         click("받은 수량 저장");show(ui.onNodeWithText("이전에 받은 내역"));shot("53-request-deliveries")
     }
+    @Test fun captureDeliveryPlanning() {
+        val visit = now.plusDays(1).toString()
+        val next = now.plusDays(15).toString()
+        val booking = Appointment(id="delivery-visit",date=visit,time="09:30",deliveryDate=DeliveryDate(afterDays=3))
+        val source = Snapshot(products=listOf(p),appointments=listOf(booking),
+            usages=listOf(Usage("prior-use",now.minusDays(1).toString(),listOf(Item(p.id,p.name,2)),"MACHINE",1)),
+            counts=listOf(StockCount(productId=p.id,date=today(),quantity=15)),
+            preferences=Preferences(celebrate=false))
+        val input = ReplenishmentInput(visitDate=visit,nextVisitDate=next,
+            deliveryWindow=DeliveryWindow(first=booking.deliveryDate!!,next=DeliveryDate(afterDays=3),appointmentId=booking.id),
+            calculationVersion=2,pattern=UsagePattern(mode="DIRECT",directPeriodDays=1,directItems=listOf(Item(p.id,p.name,2))),
+            requestOverrides=mapOf(p.id to 51))
+        val plan = ReplenishmentPlan(id="delivery-example",input=input,calculation=calculateReplenishment(source,input,today()),
+            shipments=listOf(PlannedShipment(date=input.firstDelivery(),equal=setOf(p.id)),
+                PlannedShipment(date=now.plusDays(9).toString(),fixed=mapOf(p.id to 10)),
+                PlannedShipment(date=now.plusDays(14).toString(),equal=setOf(p.id))))
+        runBlocking {app.repository.restore(source.copy(replenishmentPlans=listOf(plan)))}
+        ui.waitUntil(10000) {ui.onAllNodesWithText("오늘 기록 시작").fetchSemanticsNodes().isNotEmpty()}
+        show(ui.onNodeWithTag("home-appointment")).performClick()
+        show(ui.onNodeWithText("이 일정으로 입고 요청 계산"));shot("75-appointment-detail")
+        back()
+        ui.onNode(hasText("재고") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).performClick()
+        click("입고 요청 계산기");click("$visit 입고 요청")
+        show(ui.onNodeWithText("배송 예정과 수령"));shot("93-split-deliveries")
+        click("요청 수정")
+        show(ui.onNodeWithText("이번 입고 예정일 설정"));shot("49-request-dates")
+        show(ui.onNodeWithText("최종 요청량"));shot("50-request-calculation")
+        back()
+        click("물품 받았어요");click("1차 · ${input.firstDelivery()}")
+        show(ui.onNodeWithContentDescription("${p.name} 이번에 받은 수량"));shot("52-request-receive")
+    }
+
     @Test fun captureGuide() {
         runBlocking {app.repository.preferences(app.repository.snapshot().preferences.copy(darkMode="LIGHT"))}
         ui.waitUntil(10000) {ui.onAllNodesWithContentDescription("설정").fetchSemanticsNodes().isNotEmpty()}

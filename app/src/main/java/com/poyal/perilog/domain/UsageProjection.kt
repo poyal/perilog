@@ -26,6 +26,14 @@ internal class UsageProjection(
         return cache.getOrPut(active) { patternRates(active, evidence) }
     }
 
+    fun knownUse(productId: String, from: LocalDate, until: LocalDate): Boolean {
+        if (from >= until || productId in evidence.rates) return true
+        val start = from.toString()
+        val end = until.toString()
+        val initial = changes.lastOrNull { it.from <= start }?.pattern ?: pattern
+        return initial.mode != "HISTORY" && changes.none { it.from > start && it.from < end && it.pattern.mode == "HISTORY" }
+    }
+
     fun sum(from: LocalDate, until: LocalDate): Map<String, SupplyAmount> {
         val result = mutableMapOf<String, SupplyAmount>()
         var date = from

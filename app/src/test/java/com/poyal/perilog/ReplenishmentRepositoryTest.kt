@@ -65,6 +65,30 @@ class ReplenishmentRepositoryTest {
         val old=codec.decodeFromString<Snapshot>("""{"products":[{"id":"p","name":"물품"}]}""")
         repo.restore(old);assertTrue(repo.snapshot().replenishmentPlans.isEmpty())
     }
+    @Test fun partialShipmentPreservesPromisedQuantityThroughCorrectionsAndRestore()=runBlocking {
+        val old=prepare()
+        val window=old.input.copy(calculationVersion=2,deliveryWindow=DeliveryWindow())
+        val first=PlannedShipment(date=date,equal=setOf(p.id))
+        val second=PlannedShipment(date="2026-10-18",fixed=mapOf(p.id to 10))
+        val plan=old.copy(input=window,calculation=calculateReplenishment(repo.snapshot(),window,date),shipments=listOf(first,second))
+        repo.replenishmentPlan(plan,old)
+        val r=Receipt(date=date,requestPlanId=plan.id,shipmentId=first.id,lines=listOf(ReceiptLine(productId=p.id,quantity=18)))
+        repo.receipt(r);repo.receipt(r)
+        val actual=repo.snapshot().receipts.single()
+        assertEquals(20,actual.plannedQuantities[p.id])
+        assertEquals(2L,allocateDeliveries(plan,listOf(actual)).unassigned[p.id])
+        assertTrue(runCatching {repo.receipt(r.copy(id="duplicate"))}.isFailure)
+        assertTrue(runCatching {repo.replenishmentPlan(plan.copy(shipments=listOf(second)),plan)}.isFailure)
+        repo.receipt(actual.copy(lines=listOf(actual.lines.single().copy(quantity=19))))
+        val saved=repo.snapshot()
+        repo.restore(codec.decodeFromString<Snapshot>(codec.encodeToString(saved)))
+        assertEquals(saved.receipts,repo.snapshot().receipts)
+        assertEquals(20,saved.receipts.single().plannedQuantities[p.id])
+        assertEquals(19,inventory(saved,date).products.getValue(p.id).balance)
+        repo.receipt(saved.receipts.single().copy(cancelled=true))
+        assertEquals(20,allocateDeliveries(plan,repo.snapshot().receipts).amounts[first.id]?.get(p.id))
+    }
+
     @Test fun brokenReceiptLinkOrMalformedPlanCannotReplaceData()=runBlocking {
         prepare();val before=repo.snapshot()
         assertTrue(runCatching {repo.receipt(Receipt(date=date,lines=listOf(ReceiptLine(productId=p.id,quantity=1)),requestPlanId="missing"))}.isFailure)

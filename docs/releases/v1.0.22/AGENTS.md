@@ -77,3 +77,35 @@
 | `perilog-1.0.22.apk` | 20,596,451 | `5b15fc51e2b6efe7c4f72ea498fb79142d8faafe954a808d66962f4682fb8eea` |
 | `perilog-1.0.22-screenshots.zip` | 17,283,011 | `6c28ca7b307c7b9e433d211da265562f2f17f1906202c0fc6040f02227900e96` |
 | `perilog-1.0.22.sha256` | 182 | `aa5a1b70ab8db61051172dfc651ee24456512e5cd89797a5a254b34ef50714b9` |
+
+## 게시 검증
+
+- 최종 소스 커밋은 `afc98aa59a8392ecfdabdd633c3fd1c455c6dce9`입니다. 빌드 커밋 이후 앱 코드·검사·빌드 설정은 그대로 유지했고, 아래 문서와 화면만 갱신했습니다.
+- 배포 커밋 `51ad6db9bf0a46a73dbfb1d5ca16433e8de86017`의 유일한 부모는 위 소스 커밋입니다. 차이는 `.release/` 아래 APK, 화면 ZIP, 체크섬 세 파일 추가뿐입니다. 원격 주석 태그 `v1.0.22`를 해석한 결과도 이 배포 커밋과 일치했습니다.
+- 같은 버전의 태그·릴리즈·초안·별도 배포 브랜치와 진행 중인 다른 게시 작업이 없는지 확인하고 main과 태그를 푸시했습니다. [게시 워크플로](https://github.com/poyal/perilog/actions/runs/50605812276)에서 세 파일을 검사해 재빌드 없이 [정식 릴리즈](https://github.com/poyal/perilog/releases/tag/v1.0.22)로 공개했습니다.
+- 공개 시각은 2026-12-20 09:09:58 UTC입니다. 2026-12-20 09:10:28 UTC에 공개 URL에서 세 파일을 다시 내려받아 크기, SHA-256, 바이트를 모두 대조했습니다. 공개 APK의 앱 ID·서명·버전, 체크섬 두 항목과 ZIP 내부의 PNG 103장도 고정 원본과 일치했습니다. 푸시 시작부터 대조 완료까지 63초가 걸렸습니다.
+
+### 빌드 커밋 이후 최종 소스까지 바뀐 파일
+
+- `README.md`
+- `docs/releases/v1.0.22/AGENTS.md`
+- `docs/releases/v1.0.22/README.md`
+- `docs/screenshots/01-home-today.png`
+- `docs/screenshots/02-vital-input.png`
+- `docs/screenshots/100-pressure-detail.png`
+- `docs/screenshots/101-vital-settings.png`
+- `docs/screenshots/102-pressure-range.png`
+- `docs/screenshots/103-pressure-home.png`
+- `docs/screenshots/104-pressure-preview.png`
+- `docs/screenshots/105-pressure-dark.png`
+- `docs/screenshots/106-measurements.png`
+- `docs/screenshots/18-settings-general.png`
+- `docs/screenshots/25-about-version.png`
+- `docs/screenshots/26-about-version-dark.png`
+- `docs/screenshots/29-about-update-example.png`
+- `docs/screenshots/45-statistics-vitals.png`
+- `docs/screenshots/85-settings-treatment.png`
+- `docs/screenshots/92-vital-summary.png`
+- `docs/screenshots/97-yesterday-vitals.png`
+- `docs/screenshots/98-vital-switch.png`
+- `docs/화면-안내.md`

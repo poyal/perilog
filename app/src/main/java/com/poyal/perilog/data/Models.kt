@@ -107,7 +107,32 @@ data class Preferences(val basis: List<Basis> = listOf(Basis("1970-01-01", 2000)
     val palette: List<Long> = listOf(0xFF2167B8,0xFF47956E,0xFFEF8752,0xFF30343B,0xFFBA668B,0xFF8772B5,0xFFDAAB36,0xFF5B9FA6),
     val celebratedDates: Set<String> = emptySet(), val lastDrainUnit: String = "g",
     val contactOrder: List<String> = emptyList(),
-    val stockForecastPattern: UsagePattern = UsagePattern())
+    val stockForecastPattern: UsagePattern = UsagePattern(),
+    val vitality: VitalitySettings = VitalitySettings())
+
+@Serializable
+data class VitalitySettings(
+    val personal: PersonalTargets? = null,
+    // Retained for strict decoding of backups created with the comparison controls.
+    val comparison: ComparisonMode = ComparisonMode.WEEK
+)
+
+@Serializable
+enum class ComparisonMode { WEEK, PREVIOUS }
+
+@Serializable
+data class PersonalTargets(
+    val systolic: PressureRange = PressureRange(),
+    val diastolic: PressureRange = PressureRange(),
+    val dryWeightGrams: Int? = null
+)
+
+// Null target bounds are permitted only while editing. Emergency limits are optional.
+@Serializable
+data class PressureRange(
+    val lower: Int? = null, val upper: Int? = null,
+    val urgentLow: Int? = null, val urgentHigh: Int? = null
+)
 
 @Serializable
 data class Snapshot(val formatVersion: Int = 1, val appVersion: String = "1.0.1",

@@ -73,6 +73,10 @@ import java.util.Locale
             Paper {
                 Text("오늘의 기록",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(end=36.dp))
                 HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+                if(machine!=null && machine.saved && (machine.weightGrams!=null || machine.systolic!=null || machine.diastolic!=null)) {
+                    VitalityPanel(s.treatments,machine,s.preferences.vitality,past=false)
+                    HorizontalDivider()
+                }
                 listOf("활력 상태" to before,"사용 구성" to usage,"투석 기록" to after).forEach{(label,done)->
                     HomeRecordStep(label,done,openToday)
                     HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)

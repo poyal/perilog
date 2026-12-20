@@ -51,6 +51,7 @@ private data class SettingsEntry(val title:String,val summary:String,val icon:Im
             SettingsEntry("사용 구성","등록한 구성 ${s.templates.size}개",Icons.Outlined.ViewList,"templates"),
             SettingsEntry("품목 관리","등록한 품목 ${s.products.size}개",Icons.Outlined.Inventory2,"products"),
             SettingsEntry("투석 계산 기준","이전 최종 주입 설정 · 적용일",Icons.Outlined.Calculate,"settings/basis"),
+            SettingsEntry("건강 관리 기준","혈압 범위 · 긴급 연락 기준 · 목표 건체중",Icons.Outlined.MonitorHeart,"settings/vitality"),
             SettingsEntry("사용자 색상","저장한 색상 ${p.palette.size}개",Icons.Outlined.Palette,"settings/palette")),
         "병원·연락처" to listOf(
             SettingsEntry("병원 일정","예약 날짜·시간·메모",Icons.Outlined.Event,"appointments"),

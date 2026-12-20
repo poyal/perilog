@@ -47,6 +47,25 @@ class BackupBoundaryTest {
     }
     @After fun close() = db.close()
 
+    @Test fun personalTargetsSurviveBackupAndInvalidTargetsDoNotReplaceData() = runBlocking {
+        val settings=VitalitySettings(PersonalTargets(PressureRange(100,140,90,170),
+            PressureRange(60,90,50,110),54500),ComparisonMode.PREVIOUS)
+        repository.preferences(Preferences(vitality=settings))
+        val doc=File(context.cacheDir,"vitality.json").apply { writeText("") }
+        val uri=document(doc)
+        backup.export(uri)
+        repository.preferences(Preferences())
+        backup.restore(backup.read(doc))
+        assertEquals(settings,repository.snapshot().preferences.vitality)
+        val invalid=Snapshot(preferences=Preferences(vitality=VitalitySettings(PersonalTargets())))
+        doc.writeText(codec.encodeToString(Snapshot.serializer(),invalid))
+        assertThrows(IllegalArgumentException::class.java){runBlocking{backup.restore(backup.read(doc))}}
+        assertEquals(settings,repository.snapshot().preferences.vitality)
+        doc.writeText("""{"preferences":{}}""")
+        backup.restore(backup.read(doc))
+        assertEquals(VitalitySettings(),repository.snapshot().preferences.vitality)
+    }
+
     @Test fun onlyAutomaticNamesAreRecognizedInBackupList() {
         assertEquals(15L, automaticBackupTime("perilog-auto-15.json"))
         assertEquals(9L, automaticBackupTime("perilog-auto-9.json"))

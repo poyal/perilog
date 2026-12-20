@@ -161,7 +161,7 @@ private data class TreatmentDateChoice(val date:String="",val records:List<Treat
         }
     }
     fun navigate(to:String) {
-        if("edit" in stack && to.startsWith("guide")) {
+        if("edit" in stack && (to.startsWith("guide") || to=="settings/vitality" || to=="stats/vitality")) {
             if(route=="edit")vm.editorHiddenErrors=vm.inputErrors.isNotEmpty()
             rawNavigate(to)
         } else if("edit" in stack)requestExit(TreatmentExit("route",to))
@@ -189,7 +189,7 @@ private data class TreatmentDateChoice(val date:String="",val records:List<Treat
     }
     LaunchedEffect(ready,route){if(ready && route=="edit" && vm.editor.value==null){if(editingId!=null && (s.treatments.any{it.id==editingId} || s.drafts.any{it.id==editingId}))vm.edit(editingId)else back()}}
     val readOnly=route in listOf("settings/transfer","settings/protection","settings/reset","settings/palette","settings/calendar") || route.startsWith("stock/") || route.startsWith("stockHistory/") || route.startsWith("guide/") || route.startsWith("requestDetail/") || route.startsWith("appointmentStock/") || route.startsWith("appointmentDetail/")
-    BackHandler(unlocked && stack.size>1 && (!editing || readOnly)){back()}
+    BackHandler(unlocked && stack.size>1 && (!editing || readOnly || route=="stats/vitality")){back()}
     if(!unlocked) return
     CompositionLocalProvider(LocalInputErrors provides vm.inputErrors,LocalHelpAction provides {navigate("guide/${if(route=="edit" && vm.editor.value?.kind=="MANUAL")"manual"else guideForRoute(route)}")}){PerilogTheme(s.preferences.darkMode){
         val colors=MaterialTheme.colorScheme
@@ -212,7 +212,8 @@ private data class TreatmentDateChoice(val date:String="",val records:List<Treat
                     route=="home"->HomeScreen(s,vm,date,{navigate("settings")},{id,kind,day->editor(id,kind,day)},::navigate,{navigate("stock")})
                     route=="records"->RecordsScreen(s,vm,snackbar,{navigate("recordTable")}){id,kind,day->editor(id,kind,day)}
                     route=="recordTable"->RecordTableScreen(s,vm,::back){t->editor(t.id,t.kind,t.date)}
-                    route=="stats"->StatsScreen(s,vm){editor(it)}
+                    route=="stats"->StatsScreen(s,vm,settings={navigate("settings/vitality")}){editor(it)}
+                    route=="stats/vitality"->StatsScreen(s,vm,preview=currentEditor,back=::back,settings={navigate("settings/vitality")},open=null)
                     route=="stock"->StockScreen(s,vm,::navigate)
                     route=="requests"->ReplenishmentListScreen(s,::navigate,::back)
                     route=="guide"->GuideScreen(null,::navigate,::back)
@@ -228,12 +229,13 @@ private data class TreatmentDateChoice(val date:String="",val records:List<Treat
                     route=="about"->AboutScreen(updates,::back)
                     route=="updates"->UpdatesScreen(updates,::back)
                     route=="settings"->SettingsScreen(s,::navigate,::back)
+                    route=="settings/vitality"->VitalitySettingsScreen(s,vm,::back)
                     route=="settings/calendar"->CalendarSettingsScreen(vm,::back)
                     route in listOf("settings/display","settings/notifications","settings/lock","settings/backup","settings/basis")->PreferenceSettingsScreen(s,vm,route.substringAfter('/'),::back)
                     route in listOf("settings/transfer","settings/protection","settings/reset")->DataSettingsScreen(s,vm,route.substringAfter('/'),::back)
                     route=="settings/palette"->PaletteSettingsScreen(s,vm,::back)
                     route=="widgets"->WidgetSettingsScreen(::back)
-                    route=="edit"->key(currentEditor?.id){TreatmentScreen(s,vm,::back,::requestDate){finishExit(TreatmentExit("back"))}}
+                    route=="edit"->key(currentEditor?.id){TreatmentScreen(s,vm,::back,::requestDate,::navigate){finishExit(TreatmentExit("back"))}}
                     route=="appointments"->AppointmentsScreen(s,vm,now,::navigate,::back)
                     route=="departments"->DepartmentsScreen(s,vm,::navigate,::back)
                     route=="careTemplates"->CareTemplatesScreen(s,vm,::navigate,::back)

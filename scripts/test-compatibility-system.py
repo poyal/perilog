@@ -236,6 +236,10 @@ def main():
             expected_tables, exported = delivery_migration_expectations(before, exported)
         else:
             assert before["schema"] == after["schema"], "Unexpected database migration"
+        # v1.0.22 writes the default vitality settings on export. The stored
+        # settings row must still match the original bytes until the user edits it.
+        if args.previous_apk and "vitality" not in exported["preferences"]:
+            exported["preferences"]["vitality"] = {"personal": None, "comparison": "WEEK"}
         assert expected_tables == after["tables"], "Preserved database fields changed"
         assert before["protectedFiles"] and before["protectedFiles"].items() <= after["protectedFiles"].items()
         old_preferences = preferences(args.output / "before/files/datastore/device.preferences_pb")

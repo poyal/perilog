@@ -4,6 +4,7 @@ package com.poyal.perilog.ui
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,7 +22,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.poyal.perilog.data.*
 import com.poyal.perilog.domain.*
 
-@Composable fun TreatmentScreen(s:Snapshot,vm:JournalViewModel,back:()->Unit,onDateChange:(String)->Unit,onSaved:()->Unit) {
+@Composable fun TreatmentScreen(s:Snapshot,vm:JournalViewModel,back:()->Unit,onDateChange:(String)->Unit,navigate:(String)->Unit,onSaved:()->Unit) {
     val t by vm.editor.collectAsStateWithLifecycle()
     val current=t ?: return
     val focus=LocalFocusManager.current
@@ -29,6 +30,13 @@ import com.poyal.perilog.domain.*
     val inputErrors=LocalInputErrors.current
     var quantities by rememberSaveable(current.id){mutableStateOf(false)}
     var beforeExpanded by rememberSaveable(current.id){mutableStateOf(!current.saved || current.weightGrams==null || current.systolic==null || current.diastolic==null)}
+    var editMeasurements by rememberSaveable(current.id){mutableStateOf(false)}
+    val displayed = when {
+        inputErrors.isEmpty() -> current
+        else -> current.copy(
+            weightGrams=if("몸무게" in inputErrors.values)null else current.weightGrams,
+            machineUf=if(inputErrors.values.any { it in setOf("초기배액량","기계 제수량","이 기록의 이전 주입 기준") })null else current.machineUf)
+    }
     var options by rememberSaveable(current.id){mutableStateOf(!current.validDwellTime())}
     var calculation by rememberSaveable(current.id){mutableStateOf(false)}
     var discard by rememberSaveable{mutableStateOf(false)}
@@ -38,6 +46,11 @@ import com.poyal.perilog.domain.*
     val compositionComplete=current.items.isNotEmpty() || current.usageConfirmed
     val recordComplete=current.initialDrain!=null && current.machineUf!=null
     Page(if(current.kind=="MACHINE")"치료 기록"else"추가투석",back=back,
+        actions={
+            if(current.kind=="MACHINE") IconButton(onClick={navigate("stats/vitality")},enabled=inputErrors.isEmpty()) {
+                Icon(Icons.AutoMirrored.Outlined.ShowChart,"통계 미리보기")
+            }
+        },
         footer={Action("기록 저장",{vm.save(current.items.isNotEmpty() || current.usageConfirmed,onSaved)},
             !vm.busy.collectAsState().value && inputErrors.isEmpty() && current.validDwellTime())}) {
         DateControl(current.date,{if(it<=today()){onDateChange(it);error=""}else error="미래 날짜에는 치료 기록을 등록할 수 없어요."},showQuickDates=true)
@@ -46,17 +59,29 @@ import com.poyal.perilog.domain.*
             Paper {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     CompletionBadge(beforeComplete);Section("활력 상태");Spacer(Modifier.weight(1f))
-                    IconButton(onClick={focus.clearFocus();beforeExpanded=!beforeExpanded},
+                    IconButton(onClick={focus.clearFocus();if(beforeExpanded)beforeExpanded=false else editMeasurements=true},
                         enabled=!beforeExpanded || inputErrors.values.none{it in setOf("몸무게","수축기 혈압","이완기 혈압")}) {
                         Icon(if(beforeExpanded)Icons.Outlined.ExpandLess else Icons.Outlined.Edit,
                             if(beforeExpanded)"활력 상태 접기"else"활력 상태 수정")
                     }
                 }
-                if(!beforeExpanded)AdaptivePair(first={MeasurementSummary(current.weightGrams?.let{"${it/1000.0} kg"} ?: "—","몸무게")},second={MeasurementSummary("${current.systolic ?: "—"} / ${current.diastolic ?: "—"}","혈압 · mmHg")})
-                else {
+                val day by vm.calendarDay.collectAsStateWithLifecycle()
+                if(beforeExpanded) {
                     current.sourceDate?.let{Hint("$it 측정값을 참고해 불러왔어요. 이 기록의 측정값으로 확인해 주세요.")}
-                    NumberInput("몸무게",current.weightGrams,{update(current.copy(weightGrams=it))},"kg",1000)
-                    AdaptivePair(first={NumberInput("수축기 혈압",current.systolic,{update(current.copy(systolic=it))},"mmHg")},second={NumberInput("이완기 혈압",current.diastolic,{update(current.copy(diastolic=it))},"mmHg")})
+                    MeasurementInputs(current,::update)
+                    val pressure=current.systolic to current.diastolic
+                    var settled by remember(current.id){mutableStateOf(pressure)}
+                    LaunchedEffect(pressure) {
+                        kotlinx.coroutines.delay(600)
+                        settled=pressure
+                    }
+                    if (settled==pressure && inputErrors.values.none { it=="수축기 혈압" || it=="이완기 혈압" }) {
+                        VitalityPanel(s.treatments,displayed,s.preferences.vitality,current.date!=day,ReadingLayout.INPUT)
+                    }
+                } else VitalityPanel(s.treatments,displayed,s.preferences.vitality,current.date!=day)
+                if (editMeasurements) MeasurementEditor(current,{editMeasurements=false}) {
+                    update(it)
+                    editMeasurements=false
                 }
             }
         }
@@ -172,8 +197,29 @@ import com.poyal.perilog.domain.*
         }
     }
 }
-@Composable private fun MeasurementSummary(value:String,label:String) {
-    Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
-        Text(value,style=MaterialTheme.typography.headlineSmall);Hint(label)
+
+@Composable
+private fun MeasurementInputs(t: Treatment, change: (Treatment)->Unit) {
+    NumberInput("몸무게",t.weightGrams,{change(t.copy(weightGrams=it))},"kg",1000)
+    AdaptivePair(first={
+        NumberInput("수축기 혈압",t.systolic,{change(t.copy(systolic=it))},"mmHg")
+    },second={
+        NumberInput("이완기 혈압",t.diastolic,{change(t.copy(diastolic=it))},"mmHg")
+    })
+}
+
+@Composable
+private fun MeasurementEditor(t: Treatment, close: ()->Unit, apply: (Treatment)->Unit) {
+    var draft by rememberJsonState(t.id) { t }
+    val errors=remember { mutableStateMapOf<String,String>() }
+    val valid=pressureStatus(draft.systolic,draft.diastolic,null)!=PressureStatus.INVALID
+    VitalitySheet("측정값 수정",close) {
+        CompositionLocalProvider(LocalInputErrors provides errors) {
+            MeasurementInputs(draft) { draft=it }
+        }
+        if(!valid) Text("혈압 수치와 수축기·이완기 순서를 확인해 주세요.",color=MaterialTheme.colorScheme.error)
+        Hint("변경한 값은 기록 저장을 눌러야 저장돼요.")
+        Action("적용",{apply(t.copy(weightGrams=draft.weightGrams,systolic=draft.systolic,diastolic=draft.diastolic))},
+            enabled=valid && errors.isEmpty())
     }
 }

@@ -449,6 +449,172 @@ class AppFlowTest {
         click("기록 저장");await{snapshot().treatments.isNotEmpty()}
         assertEquals(yesterday,snapshot().treatments.single().date)
     }
+    private fun openPressure() {
+        show(compose.onNodeWithTag("pressure-status")).performClick()
+        show(node("혈압 상세")).assertIsDisplayed()
+        compose.waitForIdle()
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+    private fun previewVitals() {
+        show(compose.onNodeWithContentDescription("통계 미리보기")).performClick()
+        node("작성 중인 기록을 포함한 미리보기예요.").assertExists()
+    }
+    @Test fun vitalityTargetsPreserveEditorAndFollowCurrentSettings() {
+        runBlocking {
+            app.repository.save(Treatment(date=yesterday,weightGrams=54300,systolic=114,diastolic=73,
+                initialDrain=2000,machineUf=880),true)
+        }
+        click("오늘 기록 시작")
+        input("몸무게","54.5"); input("수축기 혈압","117"); input("이완기 혈압","77")
+        hideKeyboard()
+        show(node("정상")).assertIsDisplayed()
+        openPressure()
+        node("90 이상 140 미만").assertExists()
+        node("60 이상 90 미만").assertExists()
+        screenshot("vitality-initial-detail.png")
+        click("닫기")
+        previewVitals()
+        node("117 / 77 mmHg").assertExists()
+        click("건강 관리 기준 보기")
+        node("기본 기준").assertDoesNotExist()
+        node("개인 기준").assertDoesNotExist()
+        screenshot("vitality-initial-settings.png")
+        for(theme in listOf("DARK","LIGHT")) {
+            runBlocking {app.repository.preferences(snapshot().preferences.copy(darkMode=theme))}
+            await("Rendered $theme") {
+                val pixels=compose.onRoot().captureToImage().toPixelMap()
+                (pixels[1,pixels.height/3].luminance()<.2f)==(theme=="DARK")
+            }
+            click("혈압 범위")
+            field("수축기 하한").assertTextContains("90")
+            field("수축기 상한").assertTextContains("140")
+            field("이완기 하한").assertTextContains("60")
+            field("이완기 상한").assertTextContains("90")
+            compose.waitForIdle()
+            screenshot("vitality-range-$theme.png")
+            if(theme=="DARK") click("취소")
+        }
+        input("수축기 하한","150")
+        hideKeyboard();click("적용")
+        node("수축기 혈압 상한은 하한보다 높아야 해요.").assertExists()
+        input("수축기 하한","100"); hideKeyboard();click("적용")
+        click("목표 건체중");input("목표 건체중 · 선택","54.2");hideKeyboard();click("적용")
+        click("긴급 연락 기준");input("수축기 긴급 상한","160");hideKeyboard();click("적용")
+        await {compose.onAllNodesWithContentDescription("긴급 연락 기준 닫기").fetchSemanticsNodes().isEmpty()}
+        show(node("적용 미리보기")).assertIsDisplayed()
+        compose.waitForIdle()
+        screenshot("vitality-settings.png")
+        click("기준 저장")
+        await { snapshot().preferences.vitality.personal?.dryWeightGrams==54200 }
+        await { compose.onAllNodesWithTag("pressure-status").fetchSemanticsNodes().isNotEmpty() }
+        show(node("정상")).assertIsDisplayed()
+        await {compose.onAllNodesWithText("건강 관리 기준을 저장했어요").fetchSemanticsNodes().isEmpty()}
+        screenshot("vitality-preview.png")
+        openPressure()
+        node("100 이상 140 미만").assertExists()
+        click("닫기")
+        back()
+        field("몸무게").assertTextContains("54.5")
+        field("수축기 혈압").assertTextContains("117")
+        assertEquals(yesterday,snapshot().treatments.single().date)
+        show(compose.onNodeWithContentDescription("활력 상태 접기")).performClick()
+        for(label in listOf("7일 평균","직전 기록","비교값 보기","최근 7일 변화"))node(label).assertDoesNotExist()
+        show(node("정상")).assertIsDisplayed()
+        screenshot("vitality-record.png")
+        openPressure()
+        node("수축기와 이완기 모두 설정한 참고 범위 안에 있어요.").assertExists()
+        node("880 mL").assertExists()
+        screenshot("vitality-detail.png")
+        click("닫기")
+        show(compose.onNodeWithContentDescription("활력 상태 수정")).performClick()
+        input("수축기 혈압","155");hideKeyboard()
+        compose.onNodeWithContentDescription("측정값 수정 닫기").performClick()
+        assertEquals(117,editingRecord().systolic)
+        click("기록 저장")
+        await {snapshot().treatments.size==2 && compose.onAllNodesWithText("오늘의 기록").fetchSemanticsNodes().isNotEmpty()}
+        show(node("정상")).assertIsDisplayed()
+        await {compose.onAllNodesWithText("기록을 저장했어요").fetchSemanticsNodes().isEmpty()}
+        screenshot("vitality-home.png")
+        openPressure()
+        click("닫기")
+        await {compose.onAllNodesWithText("기록을 저장했어요").fetchSemanticsNodes().isEmpty()}
+        compose.onNodeWithContentDescription("설정").performClick()
+        click("건강 관리 기준")
+        click("혈압 범위")
+        field("수축기 하한").assertTextContains("100")
+        click("취소")
+        click("기본값으로 복원"); click("확인");click("기준 저장")
+        await {snapshot().preferences.vitality==VitalitySettings()}
+        await {compose.onAllNodesWithText("설정").fetchSemanticsNodes().isNotEmpty()}
+        back()
+        node("정상").assertExists()
+        openPressure()
+        node("90 이상 140 미만").assertExists()
+        node("60 이상 90 미만").assertExists()
+        click("닫기")
+        assertEquals(117,snapshot().treatments.single { it.date==today() }.systolic)
+    }
+
+    @Test fun vitalityWarningsAndPastDates() {
+        runBlocking {
+            app.repository.save(Treatment(date=yesterday,weightGrams=54500,systolic=181,diastolic=80,
+                initialDrain=2000,machineUf=-50),false)
+        }
+        click("오늘 기록 시작")
+        input("몸무게","55.4");input("수축기 혈압","188");input("이완기 혈압","124")
+        hideKeyboard();show(compose.onNodeWithContentDescription("활력 상태 접기")).performClick()
+        show(node("위험")).assertIsDisplayed()
+        compose.onNodeWithText("즉시 119",substring=true).assertExists()
+        for(theme in listOf("LIGHT","DARK")) {
+            runBlocking {app.repository.preferences(snapshot().preferences.copy(darkMode=theme))}
+            await("Rendered $theme") {
+                val pixels=compose.onRoot().captureToImage().toPixelMap()
+                (pixels[1,pixels.height/3].luminance()<.2f)==(theme=="DARK")
+            }
+            show(compose.onNodeWithTag("pressure-status")).assertIsDisplayed()
+            screenshot("vitality-warning-$theme.png")
+            openPressure()
+            node("혈압이 매우 높아요.").assertExists()
+            node("-50 mL").assertExists()
+            compose.onNodeWithText("지난 총 제수량",substring=true).assertExists()
+            screenshot("vitality-sheet-$theme.png")
+            for(label in listOf("닫기","함께 보는 수치","수축기 188","이완기 124")) {
+                val layouts=mutableListOf<TextLayoutResult>()
+                show(compose.onNodeWithText(label,useUnmergedTree=true)).assertIsDisplayed()
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult){it(layouts)}
+                val layout=layouts.single()
+                assertEquals(label,label.length,layout.getLineEnd(layout.lineCount-1,visibleEnd=true))
+                assertFalse(label,(0 until layout.lineCount).any(layout::isLineEllipsized))
+                // Centered lines have a nonzero origin inside the button.
+                val width=(0 until layout.lineCount).maxOf { layout.getLineRight(it)-layout.getLineLeft(it) }
+                val bottom=layout.getLineBottom(layout.lineCount-1)
+                // Text metrics use fractional pixels, while layout bounds use integer pixels.
+                assertTrue("$label width=$width bottom=$bottom size=${layout.size}",
+                    width<=layout.size.width+1f && bottom<=layout.size.height+1f)
+            }
+            show(node("닫기")).assertIsDisplayed()
+            screenshot("vitality-actions-$theme.png")
+            click("닫기")
+        }
+        input("초기배액량","2000"); input("기계 제수량","0");hideKeyboard()
+        openPressure()
+        node("이번 총 제수량").assertExists()
+        compose.onNode(hasText("0 mL") and hasAnySibling(hasText("이번 총 제수량"))).assertExists()
+        click("닫기")
+        click("어제");click("버리고 이동")
+        await {editingRecord().date==yesterday}
+        show(node("위험")).assertIsDisplayed()
+        compose.onNodeWithText("즉시 119",substring=true).assertDoesNotExist()
+        openPressure()
+        node("과거 측정값을 현재 기준으로 표시했어요.").assertExists()
+        compose.onNodeWithText("즉시 119",substring=true).assertDoesNotExist()
+        click("닫기")
+        previewVitals()
+        node("181 / 80 mmHg").assertExists()
+        back()
+        assertEquals(yesterday,editingRecord().date)
+    }
+
     @Test fun decimalTypingAndClearKeepExactValues() {
         click("오늘 기록 시작")
         input("몸무게","61.");field("몸무게").assertTextContains("61.")
@@ -464,6 +630,7 @@ class AppFlowTest {
         compose.activityRule.scenario.recreate()
         show(compose.onNodeWithContentDescription("활력 상태 수정")).performClick()
         field("몸무게").assertTextContains("62.25")
+        click("적용")
         click("기록 저장")
         await{snapshot().treatments.isNotEmpty()};assertEquals(62250,snapshot().treatments.single().weightGrams)
     }
@@ -482,11 +649,19 @@ class AppFlowTest {
         click("함께 저장");await{snapshot().receipts.size==2};stock(15)
     }
     @Test fun statisticsSelectionSurvivesOpeningARecord() {
-        runBlocking { app.repository.save(Treatment(weightGrams=62300,systolic=120,diastolic=80,initialDrain=2300,machineUf=600),true) }
+        val record=Treatment(weightGrams=62300,systolic=120,diastolic=80,initialDrain=2300,machineUf=600)
+        runBlocking { app.repository.save(record,true) }
         tab("통계");select("통계 기간","30D");select("표시 방식","항목별 도표")
         show(compose.onNodeWithTag("chart-dates-UF")).performClick();click(today().replace('-','.'))
-        click("기록 열기");back()
+        for(metric in listOf("UF","WEIGHT","PRESSURE"))
+            compose.onNodeWithTag("chart-value-$metric-${record.id}").assertExists()
+        openPressure()
+        node("이번 총 제수량").assertExists()
+        click("닫기")
+        show(compose.onNode(hasText("기록 열기") and hasAnyAncestor(hasTestTag("chart-value-UF-${record.id}")))).performClick()
+        back()
         selectedValue("통계 기간","30D");selectedValue("표시 방식","항목별 도표")
+        compose.onNodeWithTag("chart-value-PRESSURE-${record.id}").assertExists()
     }
     private fun editingRecord()=ViewModelProvider(compose.activity)[JournalViewModel::class.java].editor.value!!
     private fun awaitRecord(id:String) {await("Selected treatment $id"){editingRecord().id==id}}
@@ -1122,7 +1297,10 @@ class AppFlowTest {
     }
     private fun screenshot(name:String) {
         if(InstrumentationRegistry.getArguments().getString("skipScreenshots")=="true")return
-        val bitmap=InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
+        // A sheet can be present in Compose semantics before its first frame reaches the display.
+        if(name.startsWith("vitality-")) automation.waitForIdle(250,5000)
+        val bitmap=automation.takeScreenshot()
         val dir=File(app.filesDir,"e2e-artifacts").apply{mkdirs()}
         File(dir,name).outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
     }

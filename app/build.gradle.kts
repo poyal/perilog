@@ -15,8 +15,8 @@ android {
         applicationId = "com.poyal.perilog"
         minSdk = 30
         targetSdk = 36
-        versionCode = 22
-        versionName = "1.0.21"
+        versionCode = 23
+        versionName = "1.0.22"
         testInstrumentationRunner = "com.poyal.perilog.PerilogTestRunner"
     }
     signingConfigs {

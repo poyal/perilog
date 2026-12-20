@@ -39,15 +39,21 @@ import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 import kotlin.math.min
 
-@Composable fun StatsScreen(s:Snapshot,vm:JournalViewModel,open:(String)->Unit) {
+@Composable fun StatsScreen(s:Snapshot,vm:JournalViewModel,preview:Treatment?=null,back:(()->Unit)?=null,settings:(()->Unit)?=null,open:((String)->Unit)?) {
+    val day by vm.calendarDay.collectAsState()
     var range by vm.statsFilters.range
-    var from by vm.statsFilters.from
-    var to by vm.statsFilters.to
+    var regularFrom by vm.statsFilters.from
+    var regularTo by vm.statsFilters.to
+    val from=preview?.let{LocalDate.parse(it.date).minusDays(6).toString()} ?: regularFrom
+    val to=preview?.date ?: regularTo
+    var selectedDate by rememberSaveable(from,to){mutableStateOf(preview?.date)}
     var mode by vm.statsFilters.chartMode
     var choosingPeriod by rememberSaveable{mutableStateOf(false)}
     val start = LocalDate.parse(from)
     val end = LocalDate.parse(to)
-    val records = s.treatments
+    val records = remember(s.treatments,preview) {
+        if(preview==null)s.treatments else s.treatments.filterNot{it.id==preview.id}+preview
+    }
     val chartState = rememberSaveableStateHolder()
     val history = remember(records, start, end) {
         mutableStateOf(if (records.size <= 90) chartHistory(records, start, end) else null)
@@ -55,33 +61,41 @@ import kotlin.math.min
     LaunchedEffect(history) {
         if (history.value == null) history.value = withContext(Dispatchers.Default) { chartHistory(records, start, end) }
     }
-    Page("통계","내 기록의 변화를 확인해요") {
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+    Page(if(back==null)"통계" else "통계 미리보기",
+        if(back==null)"내 기록의 변화를 확인해요" else "작성 중인 기록을 포함한 미리보기예요.",back) {
+        if(back==null) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             SelectionBox("통계 기간",range,listOf("7D","30D","90D","기간 지정"),{label->
                 if(label=="기간 지정")choosingPeriod=true else {
-                    range=label;to=today();from=LocalDate.now().minusDays(label.removeSuffix("D").toLong()-1).toString()
+                    range=label;regularTo=today();regularFrom=LocalDate.now().minusDays(label.removeSuffix("D").toLong()-1).toString()
                 }
             },Modifier.weight(1f))
             SelectionBox("표시 방식",mode.label,StatsChartMode.entries.map{it.label},{label->mode=StatsChartMode.entries.first{it.label==label}},Modifier.weight(1f))
         }
-        DateRangeControl(LocalDate.parse(from),LocalDate.parse(to),{choosingPeriod=true},enabled=range=="기간 지정")
+        DateRangeControl(start,end,{choosingPeriod=true},enabled=back==null && range=="기간 지정")
         val data = history.value
         if (data == null) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             return@Page
         }
+        LaunchedEffect(data) {
+            if (data.entries.none { it.date==selectedDate }) selectedDate=data.entries.lastOrNull()?.date
+        }
+        val select:(String)->Unit={selectedDate=it}
         chartState.SaveableStateProvider("plots") {
-            Paper {Section("투석 기록");MetricChart(ChartMetric.UF,data,from,to,mode,open)}
+            Paper {Section("투석 기록");MetricChart(ChartMetric.UF,data,from,to,mode,open,selectedDate,select)}
             Paper {
                 Section("활력 상태")
-                MetricChart(ChartMetric.PRESSURE,data,from,to,mode,open)
+                MetricChart(ChartMetric.PRESSURE,data,from,to,mode,open,selectedDate,select) { t ->
+                    VitalityPanel(records,t,s.preferences.vitality,t.date!=day,ReadingLayout.STATISTICS)
+                }
+                if(settings!=null) SmallButton(onClick=settings) { Text("건강 관리 기준 보기") }
                 HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
-                MetricChart(ChartMetric.WEIGHT,data,from,to,mode,open)
+                MetricChart(ChartMetric.WEIGHT,data,from,to,mode,open,selectedDate,select)
             }
         }
     }
     if(choosingPeriod)DateRangeDialog(LocalDate.parse(from),LocalDate.parse(to),{choosingPeriod=false}){start,end->
-        from=start.toString();to=end.toString();range="기간 지정";choosingPeriod=false
+        regularFrom=start.toString();regularTo=end.toString();range="기간 지정";choosingPeriod=false
     }
 }
 
@@ -98,18 +112,19 @@ private fun chartHistory(records: List<Treatment>, start: LocalDate, end: LocalD
         entries.groupingBy { it.date }.eachCount().values.maxOrNull() ?: 1)
 }
 
-@Composable private fun MetricChart(metric:ChartMetric,history:ChartHistory,from:String,to:String,mode:StatsChartMode,open:(String)->Unit) {
+@Composable private fun MetricChart(metric:ChartMetric,history:ChartHistory,from:String,to:String,mode:StatsChartMode,
+    open:((String)->Unit)?,selectedDate:String?,select:(String)->Unit,details:(@Composable (Treatment)->Unit)?=null) {
     val entries = history.entries
     val values=remember(metric,entries){entries.map{metric.values(it)}}
     val components=if(metric==ChartMetric.PRESSURE)2 else 1
-    val averages=(0 until components).map{component->values.mapNotNull{it.getOrNull(component)}.takeIf{it.isNotEmpty()}?.average()}
-    var selectedDate by rememberSaveable(metric){mutableStateOf<String?>(null)}
     var choosing by rememberSaveable(metric){mutableStateOf(false)}
-    LaunchedEffect(entries){if(entries.none{it.date==selectedDate})selectedDate=null}
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text(metric.label,style=MaterialTheme.typography.titleMedium)
-        Text("평균 ${averages.joinToString(" / "){it?.let(::chartNumber) ?: "—"}} ${metric.unit}",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        MetricPlot(metric,history,values,LocalDate.parse(from),LocalDate.parse(to),mode,selectedDate){selectedDate=it}
+        if (open!=null) {
+            val averages=(0 until components).map{component->values.mapNotNull{it.getOrNull(component)}.takeIf{it.isNotEmpty()}?.average()}
+            Text("평균 ${averages.joinToString(" / "){it?.let(::chartNumber) ?: "—"}} ${metric.unit}",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        MetricPlot(metric,history,values,LocalDate.parse(from),LocalDate.parse(to),mode,selectedDate,select)
         if(components==2)FlowRow(horizontalArrangement=Arrangement.spacedBy(16.dp)) {
             Text("● 수축기",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.primary)
             Text("◆ 이완기",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
@@ -120,16 +135,18 @@ private fun chartHistory(records: List<Treatment>, start: LocalDate, end: LocalD
         entries.filter{it.date==selectedDate}.forEachIndexed{index,t->
             Column(Modifier.fillMaxWidth().testTag("chart-value-${metric.name}-${t.id}")) {
                 Text("${t.date.replace('-','.')} · 기록 ${index+1}",style=MaterialTheme.typography.bodySmall)
+                if(details!=null) details(t)
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    Text(metric.values(t).joinToString(" / "){it?.let{value->BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()} ?: "—"}+" ${metric.unit}",Modifier.weight(1f))
-                    SmallButton(onClick={open(t.id)}){Text("기록 열기")}
+                    if(details==null) Text(metric.values(t).joinToString(" / "){it?.let{value->BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()} ?: "—"}+" ${metric.unit}",Modifier.weight(1f))
+                    else Spacer(Modifier.weight(1f))
+                    if(open!=null)SmallButton(onClick={open(t.id)}){Text("기록 열기")}
                 }
             }
         }
     }
     if(choosing)AlertDialog(onDismissRequest={choosing=false},title={Text("${metric.label} · 날짜 선택")},text={
         LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {items(entries.map{it.date}.distinct(),key={it}){date->
-            SmallButton(onClick={selectedDate=date;choosing=false},modifier=Modifier.fillMaxWidth()){Text(date.replace('-','.'))}
+            SmallButton(onClick={select(date);choosing=false},modifier=Modifier.fillMaxWidth()){Text(date.replace('-','.'))}
         }}
     },confirmButton={SmallButton(onClick={choosing=false}){Text("닫기")}})
 }
@@ -156,6 +173,7 @@ private fun chartHistory(records: List<Treatment>, start: LocalDate, end: LocalD
     val labels=if(entries.size<=7 && days<=7 && largestDay==1) remember(values,labelStyle,measurer) {
         values.map { row -> row.map { n -> n?.let { measurer.measure(chartNumber(it),labelStyle) } } }
     } else emptyList()
+    val widestLabel = labels.maxOfOrNull { row -> row.maxOfOrNull { it?.size?.width ?: 0 } ?: 0 } ?: 0
     val connected = history.connected
     val kind=when{mode==StatsChartMode.LINE->"라인차트";bars->"막대그래프";metric==ChartMetric.PRESSURE->"범위 도표";else->"점그래프"}
     Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -177,6 +195,9 @@ private fun chartHistory(records: List<Treatment>, start: LocalDate, end: LocalD
             }) {
                 val insetX=10.dp.toPx();val insetY=14.dp.toPx()
                 val plotWidth=(size.width-2*insetX).coerceAtLeast(1f);val plotHeight=(size.height-2*insetY).coerceAtLeast(1f)
+                // Allow for labels shifted inward at either edge of the plot.
+                val labelSpacing = plotWidth / (days-1).coerceAtLeast(1)
+                val labelsFit = widestLabel + (widestLabel/2f-insetX).coerceAtLeast(0f) + 5.dp.toPx() <= labelSpacing
                 fun x(index:Int)=(insetX+positions[index]*plotWidth).toFloat()
                 fun y(value:Double)=(insetY+(domain.upper-value)/(domain.upper-domain.lower)*plotHeight).toFloat()
                 repeat(3){index->val yy=insetY+plotHeight*index/2;drawLine(grid,Offset(insetX,yy),Offset(size.width-insetX,yy))}
@@ -206,7 +227,7 @@ private fun chartHistory(records: List<Treatment>, start: LocalDate, end: LocalD
                             val radius=4.dp.toPx();val path=Path().apply{moveTo(x(index),y(v)-radius);lineTo(x(index)+radius,y(v));lineTo(x(index),y(v)+radius);lineTo(x(index)-radius,y(v));close()}
                             drawPath(path,color)
                         } else drawCircle(color,3.5.dp.toPx(),Offset(x(index),y(v)))
-                        if(labels.isNotEmpty())labels[index][component]?.let{label->
+                        if(labels.isNotEmpty() && (labelsFit || entries[index].date==selectedDate)) labels[index][component]?.let{label->
                             val xx=(x(index)-label.size.width/2f).coerceIn(0f,(size.width-label.size.width).coerceAtLeast(0f))
                             val yy=if(component==1)y(v)+5.dp.toPx()else y(v)-label.size.height-5.dp.toPx()
                             drawText(label,topLeft=Offset(xx,yy.coerceIn(0f,(size.height-label.size.height).coerceAtLeast(0f))))

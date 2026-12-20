@@ -62,7 +62,7 @@ Android 11 이상 · 기본 기능은 로그인 없이 사용 · 기록은 기�
 <table>
   <tr><th>오늘 남은 항목</th><th>기록을 마친 날</th></tr>
   <tr>
-    <td><a href="docs/screenshots/01-home.png"><img src="docs/screenshots/01-home.png" alt="홈에서 오늘 남은 기록 확인" width="260"></a></td>
+    <td><a href="docs/screenshots/01-home-today.png"><img src="docs/screenshots/01-home-today.png" alt="오늘의 기록과 혈압 표시" width="260"></a></td>
     <td><a href="docs/screenshots/06-completed.png"><img src="docs/screenshots/06-completed.png" alt="오늘 기록 완료와 체크 표시" width="260"></a></td>
   </tr>
 </table>
@@ -101,6 +101,29 @@ Android 11 이상 · 기본 기능은 로그인 없이 사용 · 기록은 기�
 
 기록을 시작하기 전에 **설정 → 자동 백업 → 백업 폴더 선택**에서 보관할 폴더도 연결해 두세요. 자세한 방법은 아래 [백업 안내](#backup)에 있습니다.
 
+### 혈압 범위 설정하기
+
+1. **설정 → 건강 관리 기준 → 혈압 범위**를 엽니다. 처음에는 아래 네 값이 채워져 있습니다. 전에 저장한 값이 있으면 그 값이 표시됩니다.
+2. 의료진과 정한 범위가 있으면 수축기·이완기 하한과 상한을 수정하고 **적용**을 누릅니다.
+3. 필요하면 **긴급 연락 기준**과 **목표 건체중**을 입력합니다. **적용 미리보기**에서 확인한 뒤 **기준 저장**을 누릅니다. 이전 기록도 저장한 범위와 비교하며 측정값은 그대로 유지합니다.
+
+| 항목 | 하한(포함) | 상한(미포함) |
+| --- | ---: | ---: |
+| 수축기 | 90 mmHg | 140 mmHg |
+| 이완기 | 60 mmHg | 90 mmHg |
+
+하한은 [질병관리청이 설명하는 일반 성인의 저혈압 기준](https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5259)을, 상한은 [대한신장학회 진료지침 7.2.1의 복막투석 혈압 목표](https://ksn.or.kr/bbs/skin/publication/download.php?code=guideline_k&number=2252#page=181)를 참고했습니다. 투석실에서 안내받은 범위를 우선하세요.
+
+**기본값으로 복원**을 선택하고 확인한 뒤 **기준 저장**을 누르면 위 범위로 돌아가며 긴급 연락 기준과 목표 건체중도 지워집니다.
+
+<table>
+  <tr><th>건강 관리 기준</th><th>수축기·이완기 범위 설정</th></tr>
+  <tr>
+    <td><a href="docs/screenshots/101-vital-settings.png"><img src="docs/screenshots/101-vital-settings.png" alt="건강 관리 기준" width="258"></a></td>
+    <td><a href="docs/screenshots/102-pressure-range.png"><img src="docs/screenshots/102-pressure-range.png" alt="수축기·이완기 범위 설정" width="258"></a></td>
+  </tr>
+</table>
+
 <a id="daily"></a>
 
 ## 매일 기계투석 기록하기
@@ -109,10 +132,31 @@ Android 11 이상 · 기본 기능은 로그인 없이 사용 · 기록은 기�
 
 1. 홈의 **오늘 기록 시작**을 누릅니다. 작성 중인 기록은 **이어서 입력하기**로 열립니다.
 2. 기록할 **날짜**를 확인합니다. 날짜 옆 버튼에 선택한 날짜가 표시됩니다. 버튼을 누르면 달력 팝업이 열리며, 아래 **어제·오늘** 버튼으로 바로 선택할 수도 있습니다. 새 기록의 기본값은 오늘입니다. 다른 과거 날짜는 현재 날짜 버튼을 눌러 고릅니다. 기존 기록·초안이나 달력에서 연 날짜는 유지됩니다. 다른 날짜를 선택하면 그 날짜의 기계투석 기록이나 기존 초안을 불러오고, 기록이 없으면 빈 입력 화면을 엽니다. 여러 건이면 열 기록을 선택합니다.
-3. **활력 상태**에 몸무게와 수축기·이완기 혈압을 입력합니다. 새 기록은 빈칸으로 시작하며 이전 기록의 측정값을 가져오지 않습니다. 한쪽 혈압만 입력해도 다른 쪽은 빈칸으로 남습니다. 숫자 옆 **×**로 지우고 다시 입력할 수 있습니다. 활력 상태 오른쪽의 **접기 아이콘**을 누르면 요약으로 접히고, **수정 아이콘**으로 다시 입력할 수 있습니다. 접기만으로 저장되지는 않으며 전체 기록은 아래 **기록 저장**으로 저장합니다.
+3. **활력 상태**에 몸무게와 수축기·이완기 혈압을 입력합니다. 새 기록은 빈칸으로 시작하며 이전 기록의 측정값을 가져오지 않습니다. 한쪽 혈압만 입력해도 다른 쪽은 빈칸으로 남습니다. 숫자 옆 **×**로 지우고 다시 입력할 수 있습니다. **접기 아이콘**으로 요약을 볼 수 있습니다. 다시 수정하려면 연필 아이콘을 눌러 **측정값 수정**을 열고 값을 바꾼 뒤 **적용**을 누릅니다. 수정한 내용을 저장하려면 아래 **기록 저장**을 누릅니다.
 4. **사용 구성**에 표시된 구성 버튼을 눌러 이번에 사용한 구성을 선택하고 품목과 수량을 확인합니다. 새 기록에는 이전 사용 구성이 자동으로 선택되지 않습니다. 기존 기록이나 초안을 이어 쓰면 입력했던 내용이 유지됩니다.
 5. 이번에만 수량을 바꾸려면 **이번 기록만 수량 조정**을 사용합니다. 저장해 둔 구성 자체는 바뀌지 않습니다.
 6. **기록 저장**을 누릅니다. 시작 전 항목만 먼저 저장해도 됩니다.
+
+### 혈압 표시와 상세 보기
+
+홈이나 치료 기록에서 혈압을 누르면 **혈압 상세**가 열립니다. 수축기와 이완기가 각각 범위의 어느 위치에 있는지 확인하세요. 몸무게와 총 제수량도 함께 볼 수 있습니다. 이번 기록에 총 제수량이 없으면 이전에 저장한 결과를 날짜와 함께 보여 줍니다. 이전 결과도 없으면 미입력으로 표시합니다.
+
+| 표시 | 뜻 |
+| --- | --- |
+| 🟢 정상 | 두 수치가 모두 설정한 참고 범위 안에 있습니다. 앱의 비교 결과이며 진단을 뜻하지 않습니다. |
+| 🟠 높음 또는 낮음 | 하한보다 낮거나 상한 이상인 수치가 있습니다. 한쪽은 높고 다른 쪽은 낮으면 **높음·낮음**으로 표시합니다. |
+| 🔴 위험 | 설정한 긴급 하한 이하 또는 긴급 상한 이상입니다. 수축기 180 mmHg 초과 또는 이완기 120 mmHg 초과도 위험으로 표시합니다. |
+
+위험 표시가 나오면 상세 안내와 의료진이 알려 준 대응 방법을 확인하세요. [미국심장협회의 매우 높은 혈압 안내](https://www.heart.org/en/health-topics/high-blood-pressure/understanding-blood-pressure-readings/hypertensive-crisis-when-you-should-call-911-for-high-blood-pressure)도 참고하세요. 가슴 통증, 호흡곤란, 갑작스러운 마비나 언어 장애가 있으면 수치와 관계없이 즉시 119에 연락하세요.
+
+<table>
+  <tr><th>치료 기록의 활력 상태</th><th>혈압 상세와 함께 보는 수치</th><th>측정값 수정과 적용</th></tr>
+  <tr>
+    <td><a href="docs/screenshots/92-vital-summary.png"><img src="docs/screenshots/92-vital-summary.png" alt="치료 기록의 활력 상태" width="240"></a></td>
+    <td><a href="docs/screenshots/100-pressure-detail.png"><img src="docs/screenshots/100-pressure-detail.png" alt="혈압 상세와 함께 보는 수치" width="240"></a></td>
+    <td><a href="docs/screenshots/106-measurements.png"><img src="docs/screenshots/106-measurements.png" alt="측정값 수정과 적용" width="240"></a></td>
+  </tr>
+</table>
 
 ### 종료 후: 같은 기록에 결과 추가
 
@@ -124,7 +168,7 @@ Android 11 이상 · 기본 기능은 로그인 없이 사용 · 기록은 기�
 <table>
   <tr><th>활력 상태 입력</th><th>사용 구성 선택</th><th>투석 결과 입력</th></tr>
   <tr>
-    <td><a href="docs/screenshots/02-before-treatment.png"><img src="docs/screenshots/02-before-treatment.png" alt="몸무게와 혈압 입력" width="230"></a></td>
+    <td><a href="docs/screenshots/02-vital-input.png"><img src="docs/screenshots/02-vital-input.png" alt="몸무게와 혈압 입력" width="230"></a></td>
     <td><a href="docs/screenshots/03-usage-template.png"><img src="docs/screenshots/03-usage-template.png" alt="저장한 사용 구성 선택" width="230"></a></td>
     <td><a href="docs/screenshots/04-after-treatment.png"><img src="docs/screenshots/04-after-treatment.png" alt="초기배액량·기계 제수량 입력과 계산 결과" width="230"></a></td>
   </tr>
@@ -139,8 +183,8 @@ Android 11 이상 · 기본 기능은 로그인 없이 사용 · 기록은 기�
 <table>
   <tr><th>어제 기록 불러오기</th><th>수정 중 날짜 이동</th></tr>
   <tr>
-    <td><a href="docs/screenshots/97-treatment-date-record.png"><img src="docs/screenshots/97-treatment-date-record.png" alt="선택한 날짜의 측정값과 사용 구성" width="260"></a></td>
-    <td><a href="docs/screenshots/98-treatment-date-unsaved.png"><img src="docs/screenshots/98-treatment-date-unsaved.png" alt="저장하고 이동·버리고 이동·계속 입력 선택" width="260"></a></td>
+    <td><a href="docs/screenshots/97-yesterday-vitals.png"><img src="docs/screenshots/97-yesterday-vitals.png" alt="선택한 날짜의 측정값과 사용 구성" width="260"></a></td>
+    <td><a href="docs/screenshots/98-vital-switch.png"><img src="docs/screenshots/98-vital-switch.png" alt="저장하고 이동·버리고 이동·계속 입력 선택" width="260"></a></td>
   </tr>
 </table>
 
@@ -201,6 +245,8 @@ Android 11 이상 · 기본 기능은 로그인 없이 사용 · 기록은 기�
 미입력 값은 `—`로 표시하고 그래프에서 0으로 채우지 않습니다. 같은 날의 추가투석은 각각 한 행이며, 배액 기록은 원래 단위를 유지합니다.
 
 필터·축소·확대·전체 열·100%로 버튼은 표 바로 위에 모여 있습니다. 표를 스크롤해도 조작 영역과 제목 행, 날짜·유형 열은 고정됩니다. 셀을 누르면 아래에 항목과 전체 값을 큰 글씨로 표시하며, 기록을 열었다 돌아와도 배율과 조회 위치를 유지합니다. **전체 열**은 모든 열의 너비를 맞추는 기능이며, 많은 날짜는 위아래로 이동해 확인합니다.
+
+치료 기록 상단의 **통계 미리보기**를 누르면 작성 중인 값도 함께 볼 수 있습니다. 미리보기만으로 기록이 저장되지는 않습니다. **건강 관리 기준 보기**에서 혈압 범위를 확인하거나 바꿀 수 있습니다.
 
 통계에서 도표를 누르거나 **날짜별 값 확인**을 누르면 해당 날짜의 값과 **기록 열기**가 나타납니다. 같은 날짜에 여러 기록이 있으면 각각 표시합니다.
 
@@ -359,7 +405,7 @@ Android 11 이상 · 기본 기능은 로그인 없이 사용 · 기록은 기�
 | 4 | 백업·데이터 | 자동 백업, 데이터 내보내기·가져오기, 보호 백업, 데이터 초기화 |
 | 5 | 도움말·앱 정보 | 사용 안내, 업데이트, 앱 정보·문의 |
 
-<p><a href="docs/screenshots/18-settings.png"><img src="docs/screenshots/18-settings.png" alt="설정 첫 화면의 일반 설정 항목" width="260"></a></p>
+<p><a href="docs/screenshots/18-settings-general.png"><img src="docs/screenshots/18-settings-general.png" alt="설정 첫 화면의 일반 설정 항목" width="260"></a></p>
 
 **설정 → 화면·표시**에서 테마를 정하고 **화면 설정 저장**을 누릅니다. 잠금과 화면 보호는 **설정 → 앱 잠금·화면 보호**에서 각각 선택한 뒤 **잠금·보호 설정 저장**을 누릅니다. 토글은 항목 전체를 눌러도 바뀝니다.
 
@@ -589,9 +635,9 @@ Android 13 이상에서는 알림 권한이 없으면 첫 실행에 OS 권한 �
 
 정보 페이지나 업데이트 기능이 없는 예전 앱은 [최신 릴리즈](https://github.com/poyal/perilog/releases/latest)에서 APK를 내려받아 기존 앱 위에 설치합니다. 업데이트 전에 전체 데이터를 내보내 두고, **기존 앱을 삭제하거나 데이터를 초기화하지 마세요.**
 
-<a href="docs/screenshots/25-about.png"><img src="docs/screenshots/25-about.png" alt="페리로그 버전·제작자·문의" width="280"></a>
+<a href="docs/screenshots/25-about-version.png"><img src="docs/screenshots/25-about-version.png" alt="페리로그 버전·제작자·문의" width="280"></a>
 
-<p><a href="docs/screenshots/29-about-update.png"><img src="docs/screenshots/29-about-update.png" alt="최신 확인 버전의 첫 APK 다운로드 버튼" width="280"></a></p>
+<p><a href="docs/screenshots/29-about-update-example.png"><img src="docs/screenshots/29-about-update-example.png" alt="최신 확인 버전의 첫 APK 다운로드 버튼" width="280"></a></p>
 
 화면의 버전 번호는 사용 예시입니다. 실제 공개 버전은 **업데이트 확인**으로 확인하세요.
 
@@ -615,5 +661,5 @@ Android 13 이상에서는 알림 권한이 없으면 첫 실행에 OS 권한 �
 
 - [오류 신고·기능 제안](https://github.com/poyal/perilog/issues) · [이메일 문의](mailto:poyal.work@gmail.com)
 - [전체 화면 안내](docs/화면-안내.md) · [텍스트 사용 안내](README.md)
-- [버전별 변경 내역](https://github.com/poyal/perilog/releases) · [검증 기록](docs/releases/v1.0.21/AGENTS.md)
+- [버전별 변경 내역](https://github.com/poyal/perilog/releases) · [검증 기록](docs/releases/v1.0.22/AGENTS.md)
 - [개발·빌드 안내](docs/development.md) · [릴리즈 운영 가이드](docs/release.md)

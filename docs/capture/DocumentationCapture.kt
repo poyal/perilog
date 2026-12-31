@@ -194,10 +194,10 @@ class DocumentationCapture {
         show(ui.onNodeWithContentDescription("제수량 도움말")).performClick()
         shot("05-calculation")
         click("닫기")
-        click("평균저류시간 · 메모 추가")
+        click("메모 추가")
         input("메모","기록 수첩을 함께 확인했어요.\n사용 물품을 정리했어요.\n다음 진료 때 보여 드릴 내용을 적었어요.\n필요한 준비물을 다시 확인할 예정이에요.")
-        show(ui.onNodeWithText("평균저류시간 · 메모 접기"));shot("41-treatment-memo")
-        click("평균저류시간 · 메모 접기")
+        show(ui.onNodeWithContentDescription("평균저류시간 선택"));shot("41-treatment-memo")
+        click("메모 접기")
         click("기록 저장")
         ui.waitUntil(10000){ui.onAllNodesWithText("오늘도 기록을 마쳤어요").fetchSemanticsNodes().isNotEmpty()}
         ui.waitUntil(10000){ui.onAllNodesWithText("기록을 저장했어요").fetchSemanticsNodes().isEmpty()}

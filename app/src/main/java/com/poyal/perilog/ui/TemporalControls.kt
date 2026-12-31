@@ -58,7 +58,7 @@ import java.util.Locale
 
 /** Scroll the body while keeping confirmation reachable above the keyboard. */
 @Composable internal fun SelectionDialog(title:String,onDismiss:()->Unit,onConfirm:(()->Unit)?=null,
-    confirmEnabled:Boolean=true,content:@Composable ColumnScope.()->Unit) {
+    confirmEnabled:Boolean=true,sideActionsInLandscape:Boolean=false,content:@Composable ColumnScope.()->Unit) {
     val configuration=LocalConfiguration.current
     val context=LocalContext.current
     val density=LocalDensity.current
@@ -67,15 +67,29 @@ import java.util.Locale
     Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
         CompositionLocalProvider(LocalConfiguration provides korean,LocalContext provides localized,LocalResources provides localized.resources,LocalDensity provides density) {
             BoxWithConstraints(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing).imePadding().padding(12.dp),contentAlignment=Alignment.Center) {
-                Surface(Modifier.widthIn(max=560.dp).fillMaxWidth().heightIn(max=maxHeight),shape=MaterialTheme.shapes.large) {
-                    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                // Keep the editor in the same layout while the keyboard opens and closes.
+                val sideActions=sideActionsInLandscape && configuration.orientation==Configuration.ORIENTATION_LANDSCAPE && maxWidth>=500.dp
+                val actions:@Composable ColumnScope.()->Unit={
+                    ButtonRow(Modifier.align(Alignment.End)) {
+                        SmallButton(onClick=onDismiss){Text("취소")}
+                        if(onConfirm!=null)SmallButton(onClick=onConfirm,enabled=confirmEnabled,emphasized=true){Text("확인")}
+                    }
+                }
+                Surface(Modifier.widthIn(max=if(sideActions)800.dp else 560.dp).fillMaxWidth().heightIn(max=maxHeight),shape=MaterialTheme.shapes.large) {
+                    if(sideActions) {
+                        Row(Modifier.padding(horizontal=16.dp,vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(16.dp),
+                            verticalAlignment=Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),content=content)
+                            Column(verticalArrangement=Arrangement.spacedBy(8.dp),horizontalAlignment=Alignment.End) {
+                                Text(title,style=MaterialTheme.typography.titleLarge)
+                                actions()
+                            }
+                        }
+                    } else Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         Text(title,style=MaterialTheme.typography.titleLarge)
                         Column(Modifier.weight(1f,fill=false).fillMaxWidth().verticalScroll(rememberScrollState()),
                             verticalArrangement=Arrangement.spacedBy(12.dp),content=content)
-                        ButtonRow(Modifier.align(Alignment.End)) {
-                            SmallButton(onClick=onDismiss){Text("취소")}
-                            if(onConfirm!=null)SmallButton(onClick=onConfirm,enabled=confirmEnabled,emphasized=true){Text("확인")}
-                        }
+                        actions()
                     }
                 }
             }
@@ -112,6 +126,6 @@ import java.util.Locale
         SelectionDialog("평균저류시간",{open=false},{
             onChange(if(hours.isEmpty() && minutes.isEmpty())null else (hours.toIntOrNull() ?: 0)*60+(minutes.toIntOrNull() ?: 0))
             open=false
-        },valid) {DwellTimeFields(hours,minutes,{hours=it},{minutes=it})}
+        },valid,sideActionsInLandscape=true) {DwellTimeFields(hours,minutes,{hours=it},{minutes=it})}
     }
 }

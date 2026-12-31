@@ -37,7 +37,7 @@ import com.poyal.perilog.domain.*
             weightGrams=if("몸무게" in inputErrors.values)null else current.weightGrams,
             machineUf=if(inputErrors.values.any { it in setOf("초기배액량","기계 제수량","이 기록의 이전 주입 기준") })null else current.machineUf)
     }
-    var options by rememberSaveable(current.id){mutableStateOf(!current.validDwellTime())}
+    var memoExpanded by rememberSaveable(current.id){mutableStateOf(false)}
     var calculation by rememberSaveable(current.id){mutableStateOf(false)}
     var discard by rememberSaveable{mutableStateOf(false)}
     var error by rememberSaveable{mutableStateOf("")}
@@ -142,6 +142,7 @@ import com.poyal.perilog.domain.*
                     Text(current.totalUf()?.let{"$it mL"} ?: "—",style=MaterialTheme.typography.headlineLarge)
                 }
             }
+            DurationControl(current.dwellMinutes){update(current.copy(dwellMinutes=it))}
         }else Paper {
             Section("배액 기록 · 선택");Hint("물품만 저장해도 추가투석 기록이 완료돼요.")
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("g","kg","mL").forEach{unit->SelectionChip(current.drainUnit==unit,{
@@ -154,9 +155,12 @@ import com.poyal.perilog.domain.*
             }else Hint("무게 그대로 보관해요. 부피 환산이나 용기 무게 자동 차감은 하지 않아요.")
         }
         Paper {
-            SmallButton(onClick={options=!options}){Icon(Icons.Outlined.Notes,null);Spacer(Modifier.width(8.dp));Text(if(current.kind=="MACHINE")"평균저류시간 · 메모 ${if(options)"접기"else"추가"}"else"메모 ${if(options)"접기"else"추가"}")}
-            if(options) {
-                if(current.kind=="MACHINE")DurationControl(current.dwellMinutes){update(current.copy(dwellMinutes=it))}
+            SmallButton(onClick={memoExpanded=!memoExpanded}) {
+                Icon(Icons.Outlined.Notes,null)
+                Spacer(Modifier.width(8.dp))
+                Text(if(memoExpanded)"메모 접기"else"메모 추가")
+            }
+            if(memoExpanded) {
                 Row(verticalAlignment=Alignment.CenterVertically){Checkbox(current.interrupted,{update(current.copy(interrupted=it))});Text("중단·재시작 등 특이사항이 있었어요",Modifier.weight(1f))}
                 OutlinedTextField(current.memo,{update(current.copy(memo=it))},label={Text("메모")},modifier=Modifier.fillMaxWidth(),minLines=2)
             }

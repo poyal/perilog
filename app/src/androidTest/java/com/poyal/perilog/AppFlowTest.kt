@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.os.PowerManager
+import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -688,7 +689,8 @@ class AppFlowTest {
         node("61.0 kg").assertExists();node("110 / 75").assertExists()
         field("초기배액량").assertTextContains("2300");field("기계 제수량").assertTextContains("600")
         assertEquals(original.treatments.first{it.id=="previous"},editingRecord())
-        click("평균저류시간 · 메모 추가");field("메모").assertTextContains("어제 메모")
+        compose.onNodeWithContentDescription("평균저류시간 선택").assertTextContains("1시간 35분")
+        click("메모 추가");field("메모").assertTextContains("어제 메모")
         compose.activityRule.scenario.recreate()
         field("메모").assertTextContains("어제 메모");awaitRecord("previous")
         click("오늘");await{editingRecord().date==today()}
@@ -883,7 +885,7 @@ class AppFlowTest {
         show(node("접기")).assertIsDisplayed();screenshot("updated-record-memo.png")
         compose.onNodeWithTag("record-menu-${original.id}").performScrollTo().performClick();click("수정")
         node("오늘").assertExists();node("어제").assertExists()
-        click("평균저류시간 · 메모 추가")
+        click("메모 추가")
         node("시작 시각 · 예: 22:00").assertDoesNotExist();node("종료 시각 · 예: 07:00").assertDoesNotExist()
         compose.onNodeWithContentDescription("평균저류시간 선택").assertTextContains("1시간 35분")
         input("메모","수정한 투석 메모");hideKeyboard();screenshot("updated-treatment-options.png");click("기록 저장")
@@ -895,6 +897,7 @@ class AppFlowTest {
         await("Header available after save feedback"){compose.onAllNodesWithText("기록을 저장했어요").fetchSemanticsNodes().isEmpty()}
         compose.onNodeWithContentDescription("기록 추가").performClick();click("추가투석 기록 추가")
         click("메모 추가")
+        compose.onNodeWithContentDescription("평균저류시간 선택").assertDoesNotExist()
         node("시작 시각 · 예: 22:00").assertDoesNotExist();node("종료 시각 · 예: 07:00").assertDoesNotExist()
         input("메모","추가투석 메모");hideKeyboard();click("기록 저장")
         await{snapshot().treatments.size==2}
@@ -1217,7 +1220,11 @@ class AppFlowTest {
         click("확인");click("기록 저장");await{snapshot().treatments.single().dwellMinutes==1439}
     }
     @Test fun dwellInputIsTransientUntilSaveAndSurvivesRecreation() {
-        click("오늘 기록 시작");click("평균저류시간 · 메모 추가");openDuration()
+        click("오늘 기록 시작")
+        field("메모").assertDoesNotExist()
+        compose.onNodeWithContentDescription("평균저류시간 선택").assertTextContains("시간 선택")
+        openDuration()
+        field("평균저류 시간").assertIsFocused()
         field("평균저류 분").performTextReplacement("05")
         compose.activityRule.scenario.recreate()
         show(field("평균저류 시간")).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText,AnnotatedString("")))
@@ -1228,21 +1235,22 @@ class AppFlowTest {
         assertTrue(snapshot().treatments.isEmpty());assertTrue(snapshot().drafts.isEmpty())
         click("확인");visitTreatmentGuideAndReturn()
         compose.onNodeWithContentDescription("평균저류시간 선택").assertTextContains("1시간 35분")
-        click("평균저류시간 · 메모 접기");click("평균저류시간 · 메모 추가")
+        click("메모 추가");field("메모").assertExists();click("메모 접기")
+        field("메모").assertDoesNotExist()
         compose.onNodeWithContentDescription("평균저류시간 선택").assertTextContains("1시간 35분")
         openDuration();field("평균저류 분").performTextReplacement("10");click("취소")
         compose.onNodeWithContentDescription("평균저류시간 선택").assertTextContains("1시간 35분")
         back();click("계속 입력");click("기록 저장");await{snapshot().treatments.isNotEmpty()}
         assertEquals(95,snapshot().treatments.single().dwellMinutes)
-        click("이어서 입력하기");click("평균저류시간 · 메모 추가");openDuration()
+        click("이어서 입력하기");openDuration()
         field("평균저류 시간").performTextReplacement("");field("평균저류 분").performTextReplacement("0")
         click("확인");click("기록 저장");await{snapshot().treatments.single().dwellMinutes==0}
-        click("이어서 입력하기");click("평균저류시간 · 메모 추가")
+        click("이어서 입력하기")
         show(compose.onNodeWithContentDescription("평균저류시간 해제")).performClick()
         click("기록 저장");await{snapshot().treatments.single().dwellMinutes==null}
     }
     @Test fun dwellInputAndUnsavedDialogRemainUsableInLandscapeAndBothThemes() {
-        click("오늘 기록 시작");click("평균저류시간 · 메모 추가")
+        click("오늘 기록 시작")
         val originalOrientation=compose.activity.requestedOrientation
         try {
             compose.activityRule.scenario.onActivity{it.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE}
@@ -1250,9 +1258,21 @@ class AppFlowTest {
             for(theme in listOf("LIGHT","DARK")) {
                 runBlocking{app.repository.preferences(snapshot().preferences.copy(darkMode=theme))}
                 openDuration()
+                val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
+                await("Dwell keyboard opens on first tap") {
+                    automation.windows.any { it.type==AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                }
                 show(field("평균저류 시간")).performTextReplacement("23")
                 show(field("평균저류 분")).performTextReplacement("59")
                 field("평균저류 분").assertTextContains("59")
+                await("Dwell inputs visible above the keyboard") {
+                    listOf("평균저류 시간","평균저류 분").all { label ->
+                        val input=field(label)
+                        val visible=input.getBoundsInRoot().let{it.bottom-it.top}
+                        val full=input.getUnclippedBoundsInRoot().let{it.bottom-it.top}
+                        full.value>0f && visible>=full*.95f
+                    }
+                }
                 node("확인").assertIsDisplayed()
                 screenshot("dwell-input-landscape-$theme.png");click("확인")
                 node("기록 저장").assertIsDisplayed()

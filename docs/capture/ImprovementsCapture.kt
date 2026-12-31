@@ -1,6 +1,7 @@
 package com.poyal.perilog.capture
 
 import android.graphics.Bitmap
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -48,12 +49,16 @@ class ImprovementsCapture {
         click("오늘 기록 확인")
         show(ui.onNodeWithContentDescription("활력 상태 수정"));shot("92-vital-summary")
         ui.onNodeWithContentDescription("활력 상태 수정").performClick();shot("02-before-treatment")
-        ui.onNodeWithContentDescription("활력 상태 접기").performClick()
-        ui.onNodeWithText("62.3 kg").assertExists()
+        click("적용")
         show(ui.onNodeWithText("이번 기록만 수량 조정"));shot("03-usage-template")
-        click("평균저류시간 · 메모 추가")
+        show(ui.onNodeWithText("메모 추가"));shot("04-after-treatment")
+        show(ui.onNodeWithContentDescription("평균저류시간 선택")).performClick()
+        ui.onNodeWithContentDescription("평균저류 시간").assertIsFocused()
+        val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
+        ui.waitUntil(10000) { automation.windows.any { it.type==AccessibilityWindowInfo.TYPE_INPUT_METHOD } }
+        shot("93-dwell-time-picker");click("취소")
+        click("메모 추가")
         show(ui.onNode(hasSetTextAction() and hasText("메모")));shot("41-treatment-memo")
-        show(ui.onNodeWithContentDescription("평균저류시간 선택")).performClick();shot("93-dwell-time-picker");click("취소")
         show(ui.onNode(hasSetTextAction() and hasText("메모"))).performTextReplacement("오늘 기록할 메모")
         ui.runOnIdle{ui.activity.onBackPressedDispatcher.onBackPressed()}
         ui.onNodeWithText("변경사항 버리고 나가기").assertExists();shot("94-treatment-unsaved")

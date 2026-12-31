@@ -320,10 +320,10 @@ private val actionButtonPadding=PaddingValues(horizontal=18.dp,vertical=15.dp)
         Icon(Icons.Outlined.ChevronRight,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
-@Composable fun AdaptivePair(first:@Composable ()->Unit,second:@Composable ()->Unit) {
+@Composable fun AdaptivePair(largeFontMinWidth:Dp=Dp.Infinity,first:@Composable ()->Unit,second:@Composable ()->Unit) {
     val fontScale=LocalDensity.current.fontScale
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if(maxWidth<300.dp || fontScale>1.25f)Column(verticalArrangement=Arrangement.spacedBy(14.dp)){first();second()}
+        if(maxWidth<300.dp || (fontScale>1.25f && maxWidth<largeFontMinWidth))Column(verticalArrangement=Arrangement.spacedBy(14.dp)){first();second()}
         else Row(horizontalArrangement=Arrangement.spacedBy(14.dp)){Column(Modifier.weight(1f)){first()};Column(Modifier.weight(1f)){second()}}
     }
 }

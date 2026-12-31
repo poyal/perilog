@@ -1,10 +1,10 @@
 # 페리로그 v1.0.23 검증 기록
 
-**로컬 검증 완료** · [이 버전의 사용자 매뉴얼](README.md)
+**게시 검증 완료** · [이 버전의 사용자 매뉴얼](README.md)
 
 ## 검증 대상
 
-- 실행 ID는 `20261231T175645Z-v1.0.23-7511a08`입니다. poyal/perilog 로컬 main 작업 트리 한 곳에서 한 세션이 검증과 게시를 담당했습니다. 시각은 모두 2026-12-31 UTC 기준입니다. 로컬 검증과 파일 고정은 17:57:25~19:14:56에 진행했으며 1시간 17분 31초가 걸렸습니다.
+- 실행 ID는 `20261231T175645Z-v1.0.23-7511a08`입니다. poyal/perilog 로컬 main 작업 트리 한 곳에서 한 세션이 검증과 게시를 담당했습니다. 별도 표시가 없는 시각은 2026-12-31 UTC 기준입니다. 로컬 검증과 파일 고정은 17:57:25~19:14:56에 진행했으며 1시간 17분 31초가 걸렸습니다.
 - 공개 [v1.0.22 APK](https://github.com/poyal/perilog/releases/download/v1.0.22/perilog-1.0.22.apk) 1.0.22(23)의 SHA-256은 `5b15fc51e2b6efe7c4f72ea498fb79142d8faafe954a808d66962f4682fb8eea`입니다. 공개 체크섬과 GitHub 파일 해시에 일치했습니다.
 - 새 버전은 `com.poyal.perilog` 1.0.23(24)입니다. 최소 API 30, 대상·컴파일 API 36이며 APK는 arm64-v8a, armeabi-v7a, x86, x86_64를 포함합니다.
 - 깨끗한 작업 트리의 `buildCommit`은 `7511a0866c16d54aba00a0c955add9d3437a369f`입니다. 서명 빌드 직후 18:16:15에 APK를 고정하고 같은 파일을 신규 설치와 업데이트에 사용했습니다.
@@ -25,7 +25,7 @@
 | 18:18~19:01 | `python3 scripts/test-compatibility.py --api 35 --suite full --profile all` | 14개 클래스, 1.0배 125/125 및 1.5배 125/125 통과 |
 | 19:01~19:02 | `python3 scripts/test-process-restore.py` | 실제 PID 13831 종료 후 14595에서 미저장 품목 폼 복원과 버리기 확인 |
 | 19:02~19:03 | `DocumentationCapture#captureReleaseInformation`, `UpdateCapture#availableVersionIgnoresPreviousDownload` | 두 검사 통과. 25·26·29번 화면 확인. 1.0.24는 업데이트 화면 설명용 응답 |
-| 19:03~19:07 | `python3 scripts/test-compatibility-system.py --previous-apk … --apk …` | 공개 APK 설치 후 후보를 `adb install -r`로 덮어 설치. 설치된 APK 해시와 아래 8개 보존·백업 검사 통과 |
+| 19:03~19:07 | `python3 scripts/test-compatibility-system.py --previous-apk … --apk …` | 공개 APK 설치 후 후보를 `adb install -r`로 덮어 설치. 설치 파일 해시 대조를 포함한 보존·백업 검사 8개 통과 |
 | 19:08~19:11 | `python3 scripts/test-compatibility.py --api 36 --suite input-rotation --profile all` | 입력·키보드·가로 회전·저장 버튼·하단 탭 회귀 검사. 1.0배 11/11 및 1.5배 11/11 통과 |
 | 19:12~19:14 | 전용 기기에서 일회성 `fresh2.py`로 `adb install`과 UIAutomator 조작 | 설치 파일 해시 일치. 평균저류시간 한 번 선택 후 시간 칸에 자동 초점과 숫자 키보드 확인. 1시간 35분 저장·재시작·다시 열기, DB 95분·저장 상태·무결성, 재고·설정 확인 |
 
@@ -50,6 +50,16 @@ Lint 오류는 양쪽 모두 0건이며 경고는 디버그 54건, 출시용 55�
 | perilog-1.0.23.apk | 20,625,923 | `1623a8faf5de6d1823666ae184d17bc2f4843e57a50094263d92553eb95842cd` |
 | perilog-1.0.23-screenshots.zip | 17,337,452 | `ee329463a77de73aeb5dde7f0f49933a33ce5f013f7053cb88d43cb3dd36e786` |
 | perilog-1.0.23.sha256 | 182 | `2a155dd24e23484e580745ed831025934f5ff0c89a8c614b2713ff20b6aeec31` |
+
+## 게시 검증
+
+- 19:17:38에 푸시를 시작해 19:19:20에 공개 파일 확인을 마쳤습니다. 총 1분 42초가 걸렸습니다. [게시 워크플로 53023991633](https://github.com/poyal/perilog/actions/runs/53023991633)은 19:17:54~19:18:41에 실행돼 47초 만에 성공했습니다.
+- 원격 main의 기준 커밋은 `67fdd226ee2a22b446977d6de5c99cedec5c93ef`였습니다. 푸시 직전에 중복 태그·배포 브랜치·릴리즈·초안과 진행 중인 게시 작업이 없음을 확인했습니다.
+- `buildCommit`의 바로 다음 커밋인 `sourceCommit`은 `e15673038aaaade5c14601ecb742540f5245c257`입니다. 두 커밋 간 차이는 위에 적은 문서와 화면 7개뿐입니다.
+- `releaseCommit`은 `5cfcb8400d2e86c1e1da7e1f068ef39f04498a2c`이며 단일 부모는 `sourceCommit`입니다. `.release/`에 위 표의 세 파일만 추가했고 Git에 저장한 바이트를 원본과 비교했습니다. main과 주석 태그만 함께 푸시했습니다.
+- 원격 `v1.0.23` 태그 객체는 `1456f9e00d34d6acd334103d88e20a9cb8015816`이고 해석한 커밋은 `releaseCommit`과 같습니다. 이 게시 결과는 태그를 유지한 채 main에 후속 문서 커밋으로 기록했습니다.
+- [GitHub 릴리즈](https://github.com/poyal/perilog/releases/tag/v1.0.23)는 19:18:38에 정식 최신 버전으로 공개됐습니다. 자동 생성된 변경 내역 링크를 유지하고 한국어 안내를 추가한 뒤 본문을 다시 읽어 확인했습니다.
+- 워크플로에서 첨부 파일을 재다운로드해 검증했고, 공개 후 별도로 세 파일의 이름·크기·GitHub SHA-256과 공개 URL에서 내려받은 모든 바이트를 로컬 원본과 대조했습니다. 체크섬의 두 항목과 ZIP 무결성, PNG 103개의 이름 및 내용이 모두 일치했습니다. 공개 APK의 서명, 앱 ID, 버전 1.0.23(24)도 원본과 일치했습니다.
 
 ## 검사 근거
 
@@ -78,6 +88,8 @@ Lint 오류는 양쪽 모두 0건이며 경고는 디버그 54건, 출시용 55�
 | `upgrade/after/snapshot.json` | `a4ec900f5054303137007936769468894a5bd283aba8eb76c7ec9f4a7d13ac40` |
 | `fresh2/result.json` | `89c168792747fe8f90e21afd00549fd77f833263a9f11151531ad2fbba41e681` |
 | `fresh2/ime.txt` | `8ac7f28fd54041776427eab38cbca895c5014820dd5723514eb4832547f1b1df` |
+| `public-signer.log` | `1d6440ed802a34c39c1f41cb6a0479dacdd52f3366dfdc7da1bb8d42992fc8c3` |
+| `public-badging.log` | `59fa59e2cb5f8b56c8515ec4285bed47c717906d33d51706fa3dacc36980a309` |
 
 ## 별도 확인 범위
 
